@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Blogtome
  * Description: Creates a print-ready book PDF from the posts of a category.
- * Version: 1.9.1
+ * Version: 1.9.4
  * Author: grunewald.one
  * Author URI: https://www.grunewald.one
  * Requires at least: 6.0
@@ -40,7 +40,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
             'blgt-admin',
             plugins_url( 'assets/js/admin.js', __FILE__ ),
             array( 'jquery' ),
-            '1.9.1',
+            '1.9.4',
             true
         );
         // Strings, die im JS gebraucht werden, lassen sich nicht mit __() übersetzen
@@ -165,7 +165,7 @@ function blgt_admin_page() {
     $s_about_text  = isset( $saved['about_text'] )   ? $saved['about_text']              : '';
     ?>
     <div class="wrap">
-        <h1>Blogtome <span style="font-size:12px;color:#888;">v1.9.1</span></h1>
+        <h1>Blogtome <span style="font-size:12px;color:#888;">v1.9.4</span></h1>
         <p><?php esc_html_e( 'Creates a print-ready PDF from all published posts of a category, sorted chronologically.', 'blogtome' ); ?></p>
         <?php echo wp_kses_post( $result_html ); ?>
         <form method="post">
@@ -831,6 +831,54 @@ function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' 
     );
     // Reste der Container-Form entfernen
     $content = preg_replace( '/<!--\s*\/wp:uagb\/image-gallery\s*-->/', '', $content );
+
+    // 1b. v1.9.2: Native WordPress-Galerien (klassischer [gallery]-Shortcode,
+    // ODER Elementors "Bildergalerie"-Widget). WICHTIG (per Analyse des
+    // tatsaechlichen post_content, nicht nur der Browser-Ansicht): Im
+    // gespeicherten post_content fehlt der umschliessende <div class="gallery
+    // ...">-Wrapper komplett — es liegen nur direkt aneinandergereihte
+    // <figure class='gallery-item'>...</figure>-Bloecke vor (kein
+    // Trennzeichen dazwischen). Der umschliessende .gallery-Div existiert nur
+    // in Elementors LIVE-Frontend-Rendering (im Browser sichtbar), nicht in
+    // der Datenbank. Erste Fix-Version (die auf den Div-Wrapper geprueft hat)
+    // griff deshalb nie. Fix: 2+ direkt aufeinanderfolgende
+    // gallery-item-figures ohne Wrapper-Div erkennen und wie Spectra-Galerien
+    // als blgt-gallery-Tabelle rendern (bringt ~5mm Zellenabstand mit —
+    // Elementor selbst nutzt im Browser 15px, siehe post-CSS).
+    // v1.9.4: Bildgroesse an $fullsize koppeln (wie bei Spectra-Galerien) —
+    // die erste Version nahm IMMER die Originalgroesse aus dem Lightbox-Link
+    // (WPs "-scaled.jpeg", oft mehrere MB), unabhaengig vom gewaehlten Profil.
+    // Das trieb Seitenzahl/Dateigroesse unnoetig in die Hoehe. Jetzt: nur bei
+    // Print/HighRes die grosse Version, sonst reicht die von WordPress schon
+    // gewaehlte <img src>-Anzeigegroesse (typ. 768px, siehe srcset).
+    $content = preg_replace_callback(
+        '/(?:<figure[^>]+class=[\'"][^\'"]*\bgallery-item\b[^\'"]*[\'"][^>]*>.*?<\/figure>\s*){2,}/s',
+        function ( $m ) use ( $fullsize, $cap_fg ) {
+            $items = array();
+            if ( preg_match_all( '/<figure\b.*?<\/figure>/s', $m[0], $figs ) ) {
+                foreach ( $figs[0] as $fig ) {
+                    $url = '';
+                    if ( $fullsize && preg_match( '/<a[^>]+href=[\'"]([^\'"]+\.(?:jpe?g|png|gif|webp))[\'"]/i', $fig, $am ) ) {
+                        // Print/HighRes-Profil: hoechste verfuegbare Aufloesung
+                        $url = $am[1];
+                    } elseif ( preg_match( '/<img[^>]+src=[\'"]([^\'"]+)[\'"]/i', $fig, $im ) ) {
+                        // Standard/Screen-Profil: die von WP bereits gewaehlte
+                        // Anzeigegroesse reicht, spart Seitenzahl & Dateigroesse
+                        $url = $im[1];
+                    }
+                    if ( ! $url ) continue;
+                    $cap = '';
+                    if ( preg_match( '/<figcaption[^>]*>(.*?)<\/figcaption>/s', $fig, $cm ) ) {
+                        $cap = trim( wp_strip_all_tags( $cm[1] ) );
+                    }
+                    $items[] = array( 'url' => $url, 'cap' => $cap );
+                }
+            }
+            if ( empty( $items ) ) return $m[0];
+            return "\n" . blgt_img_grid( $items, $cap_fg ) . "\n";
+        },
+        $content
+    );
 
     // 2. Tabellen stylen (wp:table)
     $content = preg_replace_callback(

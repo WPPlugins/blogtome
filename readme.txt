@@ -4,7 +4,7 @@ Donate link: https://buymeacoffee.com/uwegrunewald
 Tags: pdf, print, book, ebook, gutenberg
 Requires at least: 6.0
 Tested up to: 7.0
-Stable tag: 1.9.1
+Stable tag: 1.9.4
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -78,6 +78,15 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 2. List of already generated PDFs with download and delete functionality
 
 == Changelog ==
+
+= 1.9.4 =
+* Fixed excessive PDF size/page count introduced by the 1.9.2/1.9.3 gallery fix: images in detected native galleries now respect the selected profile (Screen/Standard uses the moderate size WordPress already serves, Print/HighRes uses the original resolution) instead of always embedding the largest available image
+
+= 1.9.3 =
+* Fixed the 1.9.2 gallery detection: page builders like Elementor don't store an enclosing gallery wrapper in the post content (only in their live front-end rendering), so galleries were still not recognized in some cases. Detection no longer depends on that wrapper.
+
+= 1.9.2 =
+* Image galleries built with page builders that reuse WordPress's native gallery markup (e.g. Elementor's Image Gallery widget) are now recognized and rendered with proper spacing in the PDF, instead of images sticking together with no gap
 
 = 1.9.1 =
 * Added the German (de_DE) translation, prepared for 1.9.0 but accidentally left out of that build
