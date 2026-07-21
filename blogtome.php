@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Blogtome
  * Description: Creates a print-ready book PDF from the posts of a category.
- * Version: 1.9.0
+ * Version: 1.9.1
  * Author: grunewald.one
  * Author URI: https://www.grunewald.one
  * Requires at least: 6.0
@@ -40,7 +40,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
             'blgt-admin',
             plugins_url( 'assets/js/admin.js', __FILE__ ),
             array( 'jquery' ),
-            '1.9.0',
+            '1.9.1',
             true
         );
         // Strings, die im JS gebraucht werden, lassen sich nicht mit __() übersetzen
@@ -165,7 +165,7 @@ function blgt_admin_page() {
     $s_about_text  = isset( $saved['about_text'] )   ? $saved['about_text']              : '';
     ?>
     <div class="wrap">
-        <h1>Blogtome <span style="font-size:12px;color:#888;">v1.9.0</span></h1>
+        <h1>Blogtome <span style="font-size:12px;color:#888;">v1.9.1</span></h1>
         <p><?php esc_html_e( 'Creates a print-ready PDF from all published posts of a category, sorted chronologically.', 'blogtome' ); ?></p>
         <?php echo wp_kses_post( $result_html ); ?>
         <form method="post">

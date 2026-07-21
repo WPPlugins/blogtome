@@ -4,7 +4,7 @@ Donate link: https://buymeacoffee.com/uwegrunewald
 Tags: pdf, print, book, ebook, gutenberg
 Requires at least: 6.0
 Tested up to: 7.0
-Stable tag: 1.9.0
+Stable tag: 1.9.1
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -78,6 +78,9 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 2. List of already generated PDFs with download and delete functionality
 
 == Changelog ==
+
+= 1.9.1 =
+* Added the German (de_DE) translation, prepared for 1.9.0 but accidentally left out of that build
 
 = 1.9.0 =
 * Internationalization: all visible strings in the admin interface (and in the generated PDF, e.g. the imprint line and video placeholders) are now translation-ready, using the `blogtome` text domain
