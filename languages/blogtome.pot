@@ -1,0 +1,284 @@
+# Copyright (C) 2026 grunewald.one
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Blogtome 1.9.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/blogtome\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: manual-extraction\n"
+"Language: en_US\n"
+
+#: blogtome.php:50
+msgid "Choose cover image"
+msgstr ""
+
+#: blogtome.php:51
+msgid "Use as cover image"
+msgstr ""
+
+#: blogtome.php:60
+msgid "Blog to me"
+msgstr ""
+
+#: blogtome.php:61
+msgid "Donate"
+msgstr ""
+
+#: blogtome.php:68
+msgid "Documentation"
+msgstr ""
+
+#. translators: file name of the deleted PDF
+#: blogtome.php:87
+msgid "Deleted: %s"
+msgstr ""
+
+#: blogtome.php:91
+msgid "File not found."
+msgstr ""
+
+#. translators: 1: file size (e.g. "2.3 MB"), 2: number of pages, 3: number of chapters
+#: blogtome.php:136
+msgid "%1$s, %2$d page, %3$d chapter"
+msgid_plural "%1$s, %2$d pages, %3$d chapters"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: link to the generated PDF, 2: file size / page / chapter summary
+#: blogtome.php:143
+msgid "PDF created: %1$s (%2$s)"
+msgstr ""
+
+#: blogtome.php:169
+msgid "Creates a print-ready PDF from all published posts of a category, sorted chronologically."
+msgstr ""
+
+#: blogtome.php:175
+msgid "Category"
+msgstr ""
+
+#: blogtome.php:178
+msgid "please choose"
+msgstr ""
+
+#. translators: 1: category slug, 2: number of posts in the category
+#: blogtome.php:184
+msgid "%1$s (%2$d post)"
+msgid_plural "%1$s (%2$d posts)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: blogtome.php:195
+msgid "Book title"
+msgstr ""
+
+#: blogtome.php:197
+msgid "Optional — empty = no title page (unless a cover image is set), no running header."
+msgstr ""
+
+#: blogtome.php:200
+msgid "Subtitle"
+msgstr ""
+
+#: blogtome.php:204
+msgid "Title page color scheme"
+msgstr ""
+
+#: blogtome.php:207
+#: blogtome.php:209
+#: blogtome.php:232
+msgid "Light"
+msgstr ""
+
+#: blogtome.php:211
+#: blogtome.php:213
+#: blogtome.php:237
+msgid "Dark"
+msgstr ""
+
+#: blogtome.php:215
+#: blogtome.php:217
+msgid "Blue"
+msgstr ""
+
+#: blogtome.php:219
+msgid "or"
+msgstr ""
+
+#: blogtome.php:220
+msgid "Custom color"
+msgstr ""
+
+#: blogtome.php:222
+msgid "Text color adjusts automatically (light/dark)."
+msgstr ""
+
+#: blogtome.php:226
+msgid "Content page color scheme"
+msgstr ""
+
+#: blogtome.php:239
+msgid "or custom colors:"
+msgstr ""
+
+#: blogtome.php:240
+msgid "Background"
+msgstr ""
+
+#: blogtome.php:243
+msgid "Text"
+msgstr ""
+
+#: blogtome.php:247
+msgid "Applies to all content pages (not the title page). Default: white background, dark text."
+msgstr ""
+
+#: blogtome.php:250
+msgid "Cover image"
+msgstr ""
+
+#: blogtome.php:259
+msgid "Choose image from media library"
+msgstr ""
+
+#: blogtome.php:260
+msgid "Remove"
+msgstr ""
+
+#: blogtome.php:261
+msgid "Optional — placed centered on the title page."
+msgstr ""
+
+#: blogtome.php:265
+msgid "Cover image size"
+msgstr ""
+
+#: blogtome.php:270
+msgid "mm"
+msgstr ""
+
+#: blogtome.php:271
+msgid "Width of the cover image (40–170 mm). Default: 120 mm."
+msgstr ""
+
+#: blogtome.php:275
+msgid "Output profile"
+msgstr ""
+
+#: blogtome.php:278
+msgid "Screen / Standard (210 × 297 mm, 72 dpi)"
+msgstr ""
+
+#: blogtome.php:279
+msgid "Print / HighRes (216 × 303 mm with bleed, 300 dpi)"
+msgstr ""
+
+#: blogtome.php:284
+msgid "Layout"
+msgstr ""
+
+#: blogtome.php:286
+msgid "Continuous posts (no forced page break)"
+msgstr ""
+
+#: blogtome.php:288
+msgid "Two columns (default)"
+msgstr ""
+
+#: blogtome.php:290
+msgid "One column"
+msgstr ""
+
+#: blogtome.php:291
+msgid "One column works well for text with many QR codes or large images, for example."
+msgstr ""
+
+#: blogtome.php:293
+msgid "Running header (book title · subtitle)"
+msgstr ""
+
+#: blogtome.php:297
+msgid "\"About this book\""
+msgstr ""
+
+#. translators: the fixed phrase "Created with Blogtome" that is printed on the imprint page
+#: blogtome.php:311
+msgid "Appears on the imprint page (page 2) above \"%s\". Allows bold, italic, links and lists."
+msgstr ""
+
+#: blogtome.php:312
+msgid "Created with Blogtome"
+msgstr ""
+
+#: blogtome.php:318
+msgid "Create PDF"
+msgstr ""
+
+#: blogtome.php:321
+msgid "Generated PDFs"
+msgstr ""
+
+#: blogtome.php:325
+msgid "No PDFs yet."
+msgstr ""
+
+#: blogtome.php:328
+msgid "File"
+msgstr ""
+
+#: blogtome.php:328
+msgid "Size"
+msgstr ""
+
+#: blogtome.php:328
+msgid "Created"
+msgstr ""
+
+#: blogtome.php:336
+msgid "Download"
+msgstr ""
+
+#: blogtome.php:337
+msgid "Really delete?"
+msgstr ""
+
+#: blogtome.php:339
+msgid "Delete"
+msgstr ""
+
+#: blogtome.php:352
+msgid "No category selected."
+msgstr ""
+
+#: blogtome.php:362
+msgid "No published posts in this category."
+msgstr ""
+
+#. translators: filesystem path of the directory that could not be created
+#: blogtome.php:370
+msgid "Could not create output directory: %s"
+msgstr ""
+
+#: blogtome.php:418
+msgid "Blog Book"
+msgstr ""
+
+#. translators: 1: plugin version number, 2: date and time the PDF was created
+#: blogtome.php:497
+msgid "Created with Blogtome v%1$s on %2$s"
+msgstr ""
+
+#. translators: 1: original error message (usually not translated, comes from a third-party library), 2: PHP exception class, 3: file name, 4: line number
+#: blogtome.php:636
+msgid "Error: %1$s (%2$s in %3$s:%4$s)"
+msgstr ""
+
+#: blogtome.php:914
+#: blogtome.php:923
+#: blogtome.php:934
+#: blogtome.php:936
+msgid "▶ Video"
+msgstr ""
+

@@ -1,0 +1,1045 @@
+<?php
+/**
+ * Plugin Name: Blogtome
+ * Description: Creates a print-ready book PDF from the posts of a category.
+ * Version: 1.8.8
+ * Author: grunewald.one
+ * Author URI: https://www.grunewald.one
+ * Requires at least: 6.0
+ * Requires PHP: 8.0
+ * Tested up to: 7.0
+ * License: GPLv2 or later
+ * Text Domain: blogtome
+ */
+
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+// ── Admin-Menü ────────────────────────────────────────────────────────────────
+add_action( 'admin_menu', function () {
+    add_management_page(
+        'Blogtome', 'Blogtome',
+        'manage_options', 'blogtome', 'blgt_admin_page'
+    );
+} );
+
+// Mediathek-Picker (wp.media) nur auf der Plugin-Seite laden
+add_action( 'admin_enqueue_scripts', function ( $hook ) {
+    if ( strpos( $hook, 'blogtome' ) !== false ) {
+        wp_enqueue_media();
+        wp_enqueue_script(
+            'blgt-admin',
+            plugins_url( 'assets/js/admin.js', __FILE__ ),
+            array( 'jquery' ),
+            '1.8.8',
+            true
+        );
+    }
+} );
+
+// Aktionslink "Blog to me" in der Plugin-Liste (springt direkt zur Tools-Seite,
+// da diese unter "Werkzeuge" sonst leicht uebersehen wird)
+add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), function ( $links ) {
+    $url = admin_url( 'tools.php?page=blogtome' );
+    array_unshift( $links, '<a href="' . esc_url( $url ) . '">Blog to me</a>' );
+    $links[] = '<a href="https://buymeacoffee.com/uwegrunewald" target="_blank">Donate</a>';
+    return $links;
+} );
+
+// "Documentation"-Link in der Meta-Zeile der Plugin-Liste (neben Autor/Version)
+add_filter( 'plugin_row_meta', function ( $meta, $plugin_file ) {
+    if ( $plugin_file === plugin_basename( __FILE__ ) ) {
+        $meta[] = '<a href="https://www.grunewald.one/blogtome" target="_blank">Documentation</a>';
+    }
+    return $meta;
+}, 10, 2 );
+
+// ── Admin-Seite ───────────────────────────────────────────────────────────────
+function blgt_admin_page() {
+    $result_html = '';
+    $upload  = wp_upload_dir();
+    $outdir  = $upload['basedir'] . '/gbl-books';
+
+    // ── PDF löschen ──────────────────────────────────────────────────────────
+    if ( isset( $_POST['blgt_delete'] ) && check_admin_referer( 'blgt_delete_pdf' ) ) {
+        $del = basename( sanitize_file_name( wp_unslash( $_POST['blgt_delete'] ) ) ); // Pfad-Traversal ausschließen
+        $target = $outdir . '/' . $del;
+        if ( $del !== '' && substr( $del, -4 ) === '.pdf' && file_exists( $target ) ) {
+            wp_delete_file( $target );
+            $result_html = '<div class="notice notice-success is-dismissible"><p>Deleted: <strong>' . esc_html( $del ) . '</strong></p></div>';
+        } else {
+            $result_html = '<div class="notice notice-error is-dismissible"><p>File not found.</p></div>';
+        }
+    }
+
+    if ( isset( $_POST['blgt_go'] ) && check_admin_referer( 'blgt_generate' ) ) {
+        $cat_id   = isset( $_POST['blgt_category'] ) ? (int) $_POST['blgt_category'] : 0;
+        $title    = isset( $_POST['blgt_title'] ) ? sanitize_text_field( wp_unslash( $_POST['blgt_title'] ) ) : '';
+        $subtitle = isset( $_POST['blgt_subtitle'] ) ? sanitize_text_field( wp_unslash( $_POST['blgt_subtitle'] ) ) : '';
+        $bgcolor         = isset( $_POST['blgt_bgcolor'] ) ? sanitize_hex_color( wp_unslash( $_POST['blgt_bgcolor'] ) ) : '';
+        $content_bgcolor = isset( $_POST['blgt_content_bgcolor'] ) ? sanitize_hex_color( wp_unslash( $_POST['blgt_content_bgcolor'] ) ) : null;
+        $content_bgcolor = $content_bgcolor ?: '#ffffff';
+        $content_fgcolor = isset( $_POST['blgt_content_fgcolor'] ) ? sanitize_hex_color( wp_unslash( $_POST['blgt_content_fgcolor'] ) ) : null;
+        $content_fgcolor = $content_fgcolor ?: '#222222';
+        $cover_id   = isset( $_POST['blgt_cover_id'] ) ? (int) $_POST['blgt_cover_id'] : 0;
+        $cover_size = isset( $_POST['blgt_cover_size'] ) ? (int) $_POST['blgt_cover_size'] : 0;
+        $profile    = ( isset( $_POST['blgt_profile'] ) && $_POST['blgt_profile'] === 'wmd' ) ? 'wmd' : 'screen';
+        $continuous   = ! empty( $_POST['blgt_continuous'] );
+        $two_columns  = ! isset( $_POST['blgt_columns'] ) || $_POST['blgt_columns'] === '2';
+        $show_header  = ! empty( $_POST['blgt_show_header'] );
+        $about_text = wp_kses_post( wp_unslash( $_POST['blgt_about'] ?? '' ) );
+
+        $result = blgt_generate( $cat_id, $title, $subtitle, $bgcolor, $cover_id, $profile, $continuous, $cover_size, $content_bgcolor, $content_fgcolor, $about_text, $two_columns, $show_header );
+
+        update_option( 'blgt_last_settings', array(
+            'category'        => $cat_id,
+            'title'           => $title,
+            'subtitle'        => $subtitle,
+            'bgcolor'         => $bgcolor,
+            'content_bgcolor' => $content_bgcolor,
+            'content_fgcolor' => $content_fgcolor,
+            'cover_id'        => $cover_id,
+            'cover_size'      => $cover_size,
+            'profile'         => $profile,
+            'continuous'      => $continuous,
+            'two_columns'     => $two_columns,
+            'about_text'      => $about_text,
+            'show_header'     => $show_header,
+        ) );
+
+        if ( is_wp_error( $result ) ) {
+            $result_html = '<div class="notice notice-error is-dismissible"><p>' . esc_html( $result->get_error_message() ) . '</p></div>';
+        } else {
+            $result_html = '<div class="notice notice-success is-dismissible"><p>PDF created: <a href="' . esc_url( $result['url'] ) . '" target="_blank"><strong>' . esc_html( $result['file'] ) . '</strong></a> (' . esc_html( $result['size'] ) . ', ' . (int) $result['pages'] . ' pages, ' . (int) $result['chapters'] . ' chapters)</p>'
+                . '</div>';
+        }
+    }
+
+    $categories = get_categories( array( 'hide_empty' => false, 'orderby' => 'slug' ) );
+    $saved = get_option( 'blgt_last_settings', array() );
+    $s_cat        = isset( $saved['category'] )   ? (int) $saved['category']          : 0;
+    $s_title      = isset( $saved['title'] )       ? $saved['title']       : '';
+    $s_subtitle   = isset( $saved['subtitle'] )    ? $saved['subtitle']    : '';
+    $s_bgcolor    = isset( $saved['bgcolor'] ) && $saved['bgcolor'] ? $saved['bgcolor'] : '#ffffff';
+    $s_cover_id   = isset( $saved['cover_id'] )    ? (int) $saved['cover_id']          : 0;
+    $s_cover_size     = isset( $saved['cover_size'] )       ? (int) $saved['cover_size']           : 120;
+    $s_content_bgcolor = isset( $saved['content_bgcolor'] ) ? $saved['content_bgcolor']             : '#ffffff';
+    $s_content_fgcolor = isset( $saved['content_fgcolor'] ) ? $saved['content_fgcolor']             : '#222222';
+    $s_profile        = isset( $saved['profile'] )         ? $saved['profile']                     : 'screen';
+    $s_continuous  = isset( $saved['continuous'] )   ? (bool) $saved['continuous']       : true;
+    $s_two_columns = isset( $saved['two_columns'] )  ? (bool) $saved['two_columns']       : true;
+    $s_show_header = isset( $saved['show_header'] )  ? (bool) $saved['show_header']       : true;
+    $s_about_text  = isset( $saved['about_text'] )   ? $saved['about_text']              : '';
+    ?>
+    <div class="wrap">
+        <h1>Blogtome <span style="font-size:12px;color:#888;">v1.8.8</span></h1>
+        <p>Creates a print-ready PDF from all published posts of a category, sorted chronologically.</p>
+        <?php echo wp_kses_post( $result_html ); ?>
+        <form method="post">
+            <?php wp_nonce_field( 'blgt_generate' ); ?>
+            <table class="form-table">
+                <tr>
+                    <th><label for="blgt_category">Category</label></th>
+                    <td>
+                        <select name="blgt_category" id="blgt_category" required>
+                            <option value="">&mdash; please choose &mdash;</option>
+                            <?php foreach ( $categories as $cat ) : ?>
+                                <option value="<?php echo (int) $cat->term_id; ?>" <?php selected( $s_cat, $cat->term_id ); ?>>
+                                    <?php echo esc_html( $cat->slug . ' (' . $cat->count . ' posts)' ); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="blgt_title">Book title</label></th>
+                    <td><input type="text" name="blgt_title" id="blgt_title" class="regular-text" value="<?php echo esc_attr( $s_title ); ?>">
+                    <p class="description">Optional &mdash; empty = no title page (unless a cover image is set), no running header.</p></td>
+                </tr>
+                <tr>
+                    <th><label for="blgt_subtitle">Subtitle</label></th>
+                    <td><input type="text" name="blgt_subtitle" id="blgt_subtitle" class="regular-text" value="<?php echo esc_attr( $s_subtitle ); ?>"></td>
+                </tr>
+                <tr>
+                    <th>Title page color scheme</th>
+                    <td>
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+                            <button type="button" class="button blgt-preset" data-bg="#ffffff" data-label="Light"
+                                style="background:#ffffff; color:#222; border:2px solid #ccc; min-width:80px;">
+                                ☀️ Light
+                            </button>
+                            <button type="button" class="button blgt-preset" data-bg="#1a1a1a" data-label="Dark"
+                                style="background:#1a1a1a; color:#f0f0f0; border:2px solid #555; min-width:80px;">
+                                🌙 Dark
+                            </button>
+                            <button type="button" class="button blgt-preset" data-bg="#1a3a5c" data-label="Blue"
+                                style="background:#1a3a5c; color:#f0f0f0; border:2px solid #aaa; min-width:80px;">
+                                🌊 Blue
+                            </button>
+                            <span style="color:#888; font-size:11px;">or</span>
+                            <input type="color" name="blgt_bgcolor" id="blgt_bgcolor" value="<?php echo esc_attr( $s_bgcolor ); ?>" title="Custom color">
+                        </div>
+                        <p class="description">Text color adjusts automatically (light/dark).</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th>Content page color scheme</th>
+                    <td>
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+                            <button type="button" class="button blgt-content-preset"
+                                data-bg="#ffffff" data-fg="#222222"
+                                style="background:#ffffff; color:#222; border:2px solid #ccc; min-width:80px;">
+                                ☀️ Light
+                            </button>
+                            <button type="button" class="button blgt-content-preset"
+                                data-bg="#1a1a1a" data-fg="#e8e8e8"
+                                style="background:#1a1a1a; color:#e8e8e8; border:2px solid #555; min-width:80px;">
+                                🌙 Dark
+                            </button>
+                            <span style="color:#888; font-size:11px;">or custom colors:</span>
+                            <label style="font-size:11px; color:#555;">Background
+                                <input type="color" name="blgt_content_bgcolor" id="blgt_content_bgcolor" value="<?php echo esc_attr( $s_content_bgcolor ); ?>">
+                            </label>
+                            <label style="font-size:11px; color:#555;">Text
+                                <input type="color" name="blgt_content_fgcolor" id="blgt_content_fgcolor" value="<?php echo esc_attr( $s_content_fgcolor ); ?>">
+                            </label>
+                        </div>
+                        <p class="description">Applies to all content pages (not the title page). Default: white background, dark text.</p>
+                    </td>
+                <tr>
+                    <th><label for="blgt_cover_id">Cover image</label></th>
+                    <td>
+                        <input type="hidden" name="blgt_cover_id" id="blgt_cover_id" value="<?php echo (int) $s_cover_id; ?>">
+                        <div id="blgt_cover_preview" style="margin-bottom:6px;"><?php
+                            if ( $s_cover_id > 0 ) {
+                                $thumb = wp_get_attachment_image_url( $s_cover_id, 'thumbnail' );
+                                if ( $thumb ) echo '<img src="' . esc_url( $thumb ) . '" style="max-width:120px; height:auto; border:1px solid #ccc;">';
+                            }
+                        ?></div>
+                        <button type="button" class="button" id="blgt_cover_pick">Choose image from media library</button>
+                        <button type="button" class="button" id="blgt_cover_clear" <?php echo $s_cover_id > 0 ? '' : 'style="display:none;"'; ?>>Remove</button>
+                        <p class="description">Optional &mdash; placed centered on the title page.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="blgt_cover_size">Cover image size</label></th>
+                    <td>
+                        <input type="range" name="blgt_cover_size" id="blgt_cover_size"
+                            min="40" max="170" step="10" value="<?php echo (int) $s_cover_size; ?>"
+                            oninput="document.getElementById('blgt_cover_size_val').textContent=this.value">
+                        <span id="blgt_cover_size_val"><?php echo (int) $s_cover_size; ?></span> mm
+                        <p class="description">Width of the cover image (40–170 mm). Default: 120 mm.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="blgt_profile">Output profile</label></th>
+                    <td>
+                        <select name="blgt_profile" id="blgt_profile">
+                            <option value="screen" <?php selected( $s_profile, 'screen' ); ?>>Screen / Standard (210 &times; 297 mm, 72 dpi)</option>
+                            <option value="wmd" <?php selected( $s_profile, 'wmd' ); ?>>Print / HighRes (216 &times; 303 mm with bleed, 300 dpi)</option>
+                        </select>
+                    </td>
+                </tr>
+                <tr>
+                    <th>Layout</th>
+                    <td>
+                        <label><input type="checkbox" name="blgt_continuous" value="1" <?php checked( $s_continuous ); ?>> Continuous posts (no forced page break)</label>
+                        <br><br>
+                        <label><input type="radio" name="blgt_columns" value="2" <?php checked( $s_two_columns ); ?>> Two columns (default)</label>
+                        &nbsp;&nbsp;
+                        <label><input type="radio" name="blgt_columns" value="1" <?php checked( ! $s_two_columns ); ?>> One column</label>
+                        <p class="description">One column works well for text with many QR codes or large images, for example.</p>
+                        <br>
+                        <label><input type="checkbox" name="blgt_show_header" value="1" <?php checked( $s_show_header ); ?>> Running header (book title &middot; subtitle)</label>
+                    </td>
+                </tr>
+                <tr>
+                    <th><label for="blgt_about">&bdquo;About this book&ldquo;</label></th>
+                    <td>
+                        <?php
+                        wp_editor( $s_about_text, 'blgt_about', array(
+                            'textarea_name' => 'blgt_about',
+                            'textarea_rows' => 6,
+                            'media_buttons' => false,
+                            'teeny'         => true,
+                            'quicktags'     => array( 'buttons' => 'strong,em,ul,ol,li,link,close' ),
+                        ) );
+                        ?>
+                        <p class="description">Appears on the imprint page (page 2) above &bdquo;Created with Blogtome&ldquo;. Allows bold, italic, links and lists.</p>
+                    </td>
+                </tr>
+            </table>
+            <?php submit_button( 'Create PDF', 'primary', 'blgt_go' ); ?>
+        </form>
+        <hr>
+        <h2>Generated PDFs</h2>
+        <?php
+        $pdfs = glob( $outdir . '/*.pdf' );
+        if ( empty( $pdfs ) ) {
+            echo '<p style="color:#888;">No PDFs yet.</p>';
+        } else {
+            usort( $pdfs, function( $a, $b ) { return filemtime( $b ) - filemtime( $a ); } );
+            echo '<table class="widefat striped" style="max-width:800px;"><thead><tr><th>File</th><th>Size</th><th>Created</th><th></th></tr></thead><tbody>';
+            foreach ( $pdfs as $pdf ) {
+                $name = basename( $pdf );
+                $url  = esc_url( $upload['baseurl'] . '/gbl-books/' . $name );
+                echo '<tr><td><a href="' . esc_url( $url ) . '" target="_blank">' . esc_html( $name ) . '</a></td>';
+                echo '<td>' . esc_html( size_format( filesize( $pdf ) ) ) . '</td>';
+                echo '<td>' . esc_html( date_i18n( 'd.m.Y H:i', filemtime( $pdf ) ) ) . '</td>';
+                echo '<td style="white-space:nowrap;">';
+                echo '<a href="' . esc_url( $url ) . '" download class="button button-small" style="margin-right:4px;">&#8595; Download</a>';
+                echo '<form method="post" style="display:inline;" onsubmit="return confirm(\'Really delete?\');">';
+                wp_nonce_field( 'blgt_delete_pdf' );
+                echo '<button type="submit" name="blgt_delete" value="' . esc_attr( $name ) . '" class="button button-small">Delete</button>';
+                echo '</form></td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        ?>
+    </div>
+    <?php
+}
+
+// ── PDF-Generierung ───────────────────────────────────────────────────────────
+function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $cover_id = 0, $profile = 'screen', $continuous = true, $cover_size = 120, $content_bgcolor = '#ffffff', $content_fgcolor = '#222222', $about_text = '', $two_columns = true, $show_header = true ) {
+
+    if ( ! $cat_id ) return new WP_Error( 'no_cat', 'No category selected.' );
+
+    $posts = get_posts( array(
+        'category'    => $cat_id,
+        'numberposts' => -1,
+        'orderby'     => 'date',
+        'order'       => 'ASC',
+        'post_status' => 'publish',
+    ) );
+
+    if ( empty( $posts ) ) return new WP_Error( 'no_posts', 'No published posts in this category.' );
+
+    $upload = wp_upload_dir();
+    $outdir = $upload['basedir'] . '/gbl-books';
+    $tmpdir = $outdir . '/tmp';
+    if ( ! file_exists( $tmpdir ) && ! wp_mkdir_p( $tmpdir ) ) {
+        return new WP_Error( 'mkdir', 'Could not create output directory: ' . $outdir );
+    }
+
+    require_once __DIR__ . '/lib/autoload.php';
+
+    try {
+        // Font-Setup: DejaVu + Noto Emoji als Ersatzfont für fehlende Glyphen (Emojis)
+        $config_defaults = ( new \Blgt\Vendor\Mpdf\Config\ConfigVariables() )->getDefaults();
+        $font_defaults   = ( new \Blgt\Vendor\Mpdf\Config\FontVariables() )->getDefaults();
+
+        // Profil-abhängige Seitengeometrie
+        // WMD-Innenteil: Endformat A4 + 3 mm Beschnitt umlaufend = 216 × 303 mm.
+        // Ränder inkl. Beschnitt so gewählt, dass Inhalte >9 mm vom Datenformat-Rand
+        // liegen (3 mm Beschnitt + 6 mm Sicherheitsabstand); Bundsteg innen größer.
+        if ( $profile === 'wmd' ) {
+            $mpdf_geometry = array(
+                'format'        => array( 216, 303 ),
+                'margin_left'   => 21,  // Innenrand (Bund) — mirrorMargins spiegelt
+                'margin_right'  => 15,
+                'margin_top'    => 18,
+                'margin_bottom' => 22,
+            );
+        } else {
+            $mpdf_geometry = array(
+                'format'        => 'A4',
+                'margin_left'   => 18,
+                'margin_right'  => 18,
+                'margin_top'    => 20,
+                'margin_bottom' => 22,
+            );
+        }
+
+        $mpdf = new \Blgt\Vendor\Mpdf\Mpdf( array_merge( $mpdf_geometry, array(
+            'mode'           => 'utf-8',
+            'tempDir'        => $tmpdir,
+            'fontDir'        => array_merge( $config_defaults['fontDir'], array( __DIR__ . '/fonts' ) ),
+            'fontdata'       => $font_defaults['fontdata'] + array(
+                'notoemoji' => array( 'R' => 'NotoEmoji-Regular.ttf' ),
+            ),
+            'backupSubsFont' => array( 'dejavusanscondensed', 'notoemoji' ),
+        ) ) );
+        $mpdf->useSubstitutions = true;
+        if ( $profile === 'wmd' ) {
+            $mpdf->mirrorMargins = 1; // Buchlayout: Innen-/Außenränder wechseln je Seite
+        }
+
+        $mpdf->SetTitle( $book_title !== '' ? $book_title : 'Blog Book' );
+        $mpdf->SetAuthor( get_bloginfo( 'name' ) );
+
+        // ── Titelseite (nur wenn Titel, Untertitel oder Titelbild vorhanden) ──
+        $cover_path = '';
+        if ( $cover_id > 0 ) {
+            // Erst lokalen Pfad versuchen, dann URL als Fallback
+            $file = get_attached_file( $cover_id );
+            if ( $file && file_exists( $file ) ) {
+                $cover_path = $file;
+            } else {
+                // Fallback: URL verwenden (mPDF lädt via HTTP)
+                $cover_url = wp_get_attachment_image_url( $cover_id, 'large' );
+                if ( $cover_url ) $cover_path = $cover_url;
+            }
+        }
+
+        $has_cover_page = ( $book_title !== '' || $book_subtitle !== '' || $cover_path !== '' );
+
+        // ── Inhaltsseiten-Farbschema ──────────────────────────────────────────
+        $cb = $content_bgcolor ?: '#ffffff';
+        $cf = $content_fgcolor ?: '#222222';
+        // v1.7.6: NICHT mehr @page{...} verwenden (bricht laut mPDF-Doku/Issue #547
+        // zuverlässig SetHTMLHeader()/SetHTMLFooter()). Stattdessen SetDefaultBodyCSS(),
+        // das laut mPDF-Doku ebenfalls die GANZE Seite (inkl. Rand) einfärbt, aber
+        // Header/Footer unangetastet lässt.
+
+        if ( $has_cover_page ) {
+            // Kontrastfarbe zur Titelseiten-Hintergrundfarbe bestimmen
+            $bg  = ( $bgcolor && preg_match( '/^#[0-9a-fA-F]{6}$/', $bgcolor ) ) ? $bgcolor : '#ffffff';
+            $r   = hexdec( substr( $bg, 1, 2 ) );
+            $g   = hexdec( substr( $bg, 3, 2 ) );
+            $b   = hexdec( substr( $bg, 5, 2 ) );
+            $lum = 0.299 * $r + 0.587 * $g + 0.114 * $b;
+            $fg  = ( $lum > 150 ) ? '#222222' : '#ffffff';
+            $fg2 = ( $lum > 150 ) ? '#555555' : '#e8e8e8';
+
+            // Titelseiten-Hintergrund NUR für Seite 1 (wird direkt danach wieder
+            // auf die Inhaltsseiten-Farbe umgestellt, bevor Impressum/Kapitel kommen)
+            $mpdf->SetDefaultBodyCSS( 'background-color', $bg );
+
+            $cover_html = '<div style="text-align:center; margin-top:' . ( $cover_path ? '35' : '70' ) . 'mm;">';
+            if ( $book_title !== '' ) {
+                $cover_html .= '<h1 style="font-size:32pt; margin-bottom:4mm; color:' . $fg . ';">' . esc_html( $book_title ) . '</h1>';
+            }
+            if ( $book_subtitle !== '' ) {
+                $cover_html .= '<p style="font-size:16pt; color:' . $fg2 . '; margin-top:0;">' . esc_html( $book_subtitle ) . '</p>';
+            }
+            $cover_size_mm = max( 40, (int) $cover_size ) ?: 120;
+            if ( $cover_path !== '' ) {
+                $cover_html .= '<div style="margin-top:12mm;"><img src="' . $cover_path . '" style="width:' . $cover_size_mm . 'mm;" /></div>';
+            }
+            $cover_html .= '<p style="font-size:11pt; color:' . $fg2 . '; margin-top:' . ( $cover_path ? '12' : '30' ) . 'mm;">' . esc_html( get_bloginfo( 'name' ) ) . '</p></div>';
+
+            $mpdf->WriteHTML( $cover_html );
+        }
+
+        // Ab hier (Impressum + Kapitel): Inhaltsseiten-Hintergrund-/Textfarbe
+        $mpdf->SetDefaultBodyCSS( 'background-color', $cb );
+        $mpdf->SetDefaultBodyCSS( 'color', $cf );
+
+        // ── Impressum-Seite (nach Titelseite, vor den Kapiteln) ──────────────
+        if ( $has_cover_page ) {
+            $mpdf->AddPage();
+            // Über-dieses-Buch Text (optional)
+            if ( $about_text !== '' ) {
+                $mpdf->WriteHTML(
+                    '<div style="font-size:10.5pt; line-height:1.6; color:' . esc_attr( $cf ) . '; margin-bottom:8mm;">' .
+                    wp_kses_post( $about_text ) .
+                    '</div>'
+                );
+            }
+            $mpdf->SetY( -30 );
+            $tz  = get_option( 'timezone_string' ) ?: 'Europe/Berlin';
+            $now = ( new DateTime( 'now', new DateTimeZone( $tz ) ) )->format( 'd.m.Y H:i' );
+            preg_match( '/Version:\s*([\d.]+)/', file_get_contents( __FILE__ ), $vm );
+            $plugin_ver = isset( $vm[1] ) ? $vm[1] : '?';
+            $mpdf->WriteHTML( '<div style="text-align:center; font-size:9pt; color:' . esc_attr( $cf ) . ';">Created with Blogtome v' . $plugin_ver . ' on ' . $now . '</div>' );
+        }
+
+        // ── Header/Footer-Vorlagen definieren ────────────────────────────────
+        $footer_html = '<div style="text-align:center; font-size:9pt; color:' . esc_attr( $cf ) . ';">&ndash; {PAGENO} &ndash;</div>';
+        $header_html = '';
+        if ( $show_header && $book_title !== '' ) {
+            $header_html = '<div style="text-align:center; font-size:9pt; color:' . esc_attr( $cf ) . '; border-bottom:0.3mm solid ' . esc_attr( $cf ) . '; padding-bottom:2mm;">'
+                         . esc_html( $book_title . ( $book_subtitle !== '' ? ' · ' . $book_subtitle : '' ) )
+                         . '</div>';
+        }
+
+        // v1.7.7: Header/Footer werden ERST NACH der ersten Kapitelseite (statt davor)
+        // aktiv gesetzt (mit write=true, wirkt sofort auf die aktuelle Seite). Grund:
+        // vorher bekam auch die bereits geschriebene, aber erst durch AddPage()
+        // "geschlossene" Impressum-Seite eine Fusszeilen-Seitenzahl, die sie nicht
+        // haben soll. So bleibt die Impressum-Seite unnummeriert, Kapitel 1 startet
+        // sauber bei "-1-".
+        // Titel/Untertitel ändern sich ohnehin nie innerhalb eines Buchs, daher genügt
+        // ein einmaliges Setzen (nicht mehr pro Kapitel-Schleifendurchlauf).
+
+        // ── Kapitel: fortlaufend, Umbruch nur bei Platzmangel ────────────────
+        $first_chapter = true;
+        foreach ( $posts as $post ) {
+
+            if ( $first_chapter ) {
+                $mpdf->AddPage( '', '', 1 );  // Neue Seite, Seitenzählung bei 1
+                if ( $header_html !== '' ) $mpdf->SetHTMLHeader( $header_html, '', true );
+                $mpdf->SetHTMLFooter( $footer_html, '', true );
+                $first_chapter = false;
+            } else {
+                if ( $continuous ) {
+                    $remaining = $mpdf->h - $mpdf->bMargin - $mpdf->y;
+                    if ( $remaining < 60 ) {
+                        $mpdf->AddPage();
+                    } else {
+                        $mpdf->WriteHTML( '<div style="margin-top:8mm; border-top:0.4mm solid #bbb; padding-top:6mm;"></div>' );
+                    }
+                } else {
+                    $mpdf->AddPage();
+                }
+            }
+
+            $datum = date_i18n( 'j. F Y', strtotime( $post->post_date ) );
+            $date_color = ( $content_fgcolor && $content_fgcolor !== '#222222' ) ? $content_fgcolor : '#888888';
+
+            // Titel + Datum einspaltig über volle Breite
+            $mpdf->WriteHTML( '<h1 style="font-size:19pt; margin-bottom:1mm;">' . esc_html( $post->post_title ) . '</h1>' );
+            $mpdf->WriteHTML( '<p style="color:' . esc_attr( $date_color ) . '; font-size:10pt; margin-top:0; margin-bottom:4mm;">' . esc_html( $datum ) . '</p>' );
+
+            // Kompletter Kapitelinhalt — alle Inhalte in einem Spaltenblock
+            $html = blgt_render_content( $post->post_content, $profile === 'wmd', $content_fgcolor );
+
+            // Mediathek-URLs → lokale Dateipfade NUR für Bilder (nicht für QR-Code-URLs!)
+            $base_url = $upload['baseurl'];
+            $base_dir = $upload['basedir'];
+            $html = preg_replace_callback(
+                '/(<img[^>]+src=["\'])(' . preg_quote( $base_url, '/' ) . ')([^"\']+)(["\'])/i',
+                function ( $m ) use ( $base_dir ) {
+                    return $m[1] . $base_dir . $m[3] . $m[4];
+                },
+                $html
+            );
+            // Query-Parameter entfernen (z.B. ?w=1024) — nur in img src-Attributen
+            $html = preg_replace( '/(<img[^>]+src="[^"]*\.(jpe?g|png|gif|webp))\?[^"]+(")/' , '$1$3', $html );
+
+            if ( trim( $html ) !== '' ) {
+                // v1.7.5: Kapitel mit Tabelle (wp:table/TablePress) werden unabhängig
+                // von der globalen Spalteneinstellung einspaltig gesetzt. Grund: eine
+                // Tabelle, die innerhalb von SetColumns(2) über eine Spalten-/Seiten-
+                // grenze umbrechen muss, erzeugte reproduzierbar kaputte Zellen (u.a.
+                // sichtbarer "</td>"-Text statt einer leeren/verschmolzenen Zelle).
+                // Das ist ein Workaround, keine Root-Cause-Behebung (die läge in mPDFs
+                // eigener Tabellen-Umbruchlogik).
+                // v1.7.9: Galerie-Tabellen (class="blgt-gallery") zählen NICHT als
+                // "Kapitel hat Tabelle" — sonst würde jedes Kapitel mit Galerie wieder
+                // komplett einspaltig (die v1.7.7-Regression, nur über einen Umweg).
+                $html_ohne_galerien = preg_replace( '/<table class="blgt-gallery".*?<\/table>/s', '', $html );
+                $has_table = ( stripos( $html_ohne_galerien, '<table' ) !== false );
+                // v1.7.8: Die v1.7.7-Regel "Kapitel mit 3+ Bildern einspaltig" wieder
+                // entfernt — falsche Diagnose, hat fast das ganze Buch einspaltig
+                // gemacht (vorher 21, danach 54 Seiten). Die echte Ursache für
+                // getrennte Bildunterschriften war nicht die Spaltenzahl, sondern zu
+                // hohe Bilder (siehe blgt_img_block: max-height).
+                $cols = ( $two_columns && ! $has_table ) ? 2 : 1;
+                if ( $cols === 2 ) {
+                    // Galerie-Tabellen sollen die VOLLE Seitenbreite nutzen, nicht nur
+                    // eine schmale Spalte — kurz auf 1 Spalte umschalten (HTML-Control-
+                    // Tag <columns>, siehe mPDF-Doku), danach wieder auf 2 Spalten für
+                    // den restlichen Kapiteltext.
+                    $html = preg_replace(
+                        '/(<table class="blgt-gallery".*?<\/table>)/s',
+                        '<columns column-count="1" />$1<columns column-count="2" vAlign="" column-gap="6" />',
+                        $html
+                    );
+                    $mpdf->SetColumns( 2, '', 6 );
+                }
+                $mpdf->WriteHTML( '<div style="font-size:10.5pt; text-align:left; line-height:1.5;">' . $html . '</div>' );
+                if ( $cols === 2 ) {
+                    $mpdf->SetColumns( 1 );
+                }
+            }
+        }
+
+        // ── Speichern ────────────────────────────────────────────────────────
+        $cat      = get_category( $cat_id );
+        $slug     = sanitize_title( $book_title !== '' ? $book_title : ( $cat ? $cat->slug : 'buch' ) );
+        $tz       = get_option( 'timezone_string' ) ?: 'Europe/Berlin';
+        $filename = $slug . '-' . ( new DateTime( 'now', new DateTimeZone( $tz ) ) )->format( 'Ymd-Hi' ) . '.pdf';
+        $filepath = $outdir . '/' . $filename;
+        $mpdf->Output( $filepath, \Blgt\Vendor\Mpdf\Output\Destination::FILE );
+
+        return array(
+            'file'       => $filename,
+            'url'        => $upload['baseurl'] . '/gbl-books/' . $filename,
+            'size'       => size_format( filesize( $filepath ) ),
+            'pages'      => $mpdf->page,
+            'chapters'   => count( $posts ),
+            'cover_path' => $cover_path,
+        );
+
+    } catch ( \Throwable $e ) {
+        // v1.7.12: \Exception faengt KEINE PHP \Error-Fatals (TypeError, u.ae.)
+        // ab — auf einer anderen WordPress-Installation (andere Plugins/Daten)
+        // fuehrte das zu einem unabgefangenen Absturz ("kritischer Fehler",
+        // WordPress-Weissbildschirm) statt einer normalen Fehlermeldung hier.
+        // \Throwable faengt beides. Nebeneffekt: da update_option() im Aufrufer
+        // erst NACH dieser Funktion laeuft, wurden bei einem Absturz auch nie
+        // die zuletzt genutzten Einstellungen gespeichert — mit \Throwable
+        // kommt die Funktion jetzt immer bis hierher zurueck, also werden die
+        // Einstellungen jetzt auch bei einem Fehler gespeichert.
+        return new WP_Error(
+            'mpdf',
+            'Error: ' . $e->getMessage()
+            . ' (' . get_class( $e ) . ' in ' . basename( $e->getFile() ) . ':' . $e->getLine() . ')'
+        );
+    }
+}
+
+
+// ── Leere/verschmolzene Tabellenzellen zu echtem rowspan zusammenfassen ──────
+// (v1.7.7 — ersetzt die bisherige "&nbsp; einfüllen"-Strategie für den Fall,
+// dass eine Zelle direkt unter einer gefüllten Zelle in derselben Spalte leer
+// ist. Dadurch verschwindet die für den mPDF-Zellenbug (siehe oben) nötige
+// Zutat "leere/&nbsp;-Zelle" komplett aus der Tabelle.)
+function blgt_merge_empty_cells( $table_html ) {
+    preg_match( '/<table([^>]*)>(.*?)<\/table>/si', $table_html, $tm );
+    if ( empty( $tm ) ) return $table_html;
+    $table_attrs = $tm[1];
+    $table_inner = $tm[2];
+
+    preg_match_all( '/<tr([^>]*)>(.*?)<\/tr>/si', $table_inner, $rows, PREG_SET_ORDER );
+    if ( empty( $rows ) ) return $table_html;
+
+    // Tabelle in ein Zeilen/Spalten-Raster parsen
+    $grid = array();
+    foreach ( $rows as $ri => $row ) {
+        preg_match_all( '/<t([dh])([^>]*)>(.*?)<\/t[dh]>/si', $row[2], $cells, PREG_SET_ORDER );
+        foreach ( $cells as $col => $cell ) {
+            $grid[$ri][$col] = array(
+                'tag'     => $cell[1],
+                'attrs'   => $cell[2],
+                'content' => $cell[3],
+                'rowspan' => 1,
+                'skip'    => false,
+            );
+        }
+    }
+
+    $col_count = 0;
+    foreach ( $grid as $row_cells ) {
+        $col_count = max( $col_count, count( $row_cells ) );
+    }
+
+    // Spaltenweise von oben nach unten: leere Zelle mit Zelle darüber verschmelzen
+    for ( $col = 0; $col < $col_count; $col++ ) {
+        $last_ri = null;
+        foreach ( $grid as $ri => $row_cells ) {
+            if ( ! isset( $row_cells[$col] ) ) {
+                $last_ri = null;
+                continue;
+            }
+            $cell = $grid[$ri][$col];
+            $plain = trim( wp_strip_all_tags( $cell['content'] ) );
+            $is_empty = ( $plain === '' || strtolower( $plain ) === '&nbsp;' || $plain === "\xc2\xa0" );
+            // Nur td (keine th) und nur wenn eine Zelle darüber existiert, verschmelzen
+            if ( $is_empty && $cell['tag'] === 'd' && $last_ri !== null ) {
+                $grid[$last_ri][$col]['rowspan']++;
+                $grid[$ri][$col]['skip'] = true;
+            } else {
+                $last_ri = $ri;
+            }
+        }
+    }
+
+    // Tabelle neu aufbauen
+    $out = '<table' . $table_attrs . '>';
+    foreach ( $grid as $ri => $row_cells ) {
+        $row_attrs = $rows[$ri][1] ?? '';
+        $row_html = '';
+        ksort( $row_cells );
+        foreach ( $row_cells as $cell ) {
+            if ( $cell['skip'] ) continue;
+            $attrs = $cell['attrs'];
+            if ( $cell['rowspan'] > 1 ) {
+                $attrs .= ' rowspan="' . $cell['rowspan'] . '"';
+            }
+            $content = $cell['content'];
+            // Falls eine Zelle (ohne Verschmelzungspartner) doch leer bleibt: wie
+            // bisher mit &nbsp; auffüllen, damit sie nicht komplett wegfällt.
+            if ( trim( wp_strip_all_tags( $content ) ) === '' ) {
+                $content = '&nbsp;';
+            }
+            $row_html .= '<t' . $cell['tag'] . $attrs . '>' . $content . '</t' . $cell['tag'] . '>';
+        }
+        $out .= '<tr' . $row_attrs . '>' . $row_html . '</tr>';
+    }
+    $out .= '</table>';
+    return $out;
+}
+
+
+// ── rowspan/colspan in Tabellen auflösen ─────────────────────────────────────
+function blgt_expand_rowspan( $table_html ) {
+    // Tabelle in Zeilen aufteilen
+    preg_match( '/<table([^>]*)>(.*?)<\/table>/si', $table_html, $tm );
+    if ( empty( $tm ) ) return $table_html;
+    $table_attrs = $tm[1];
+    $table_inner = $tm[2];
+
+    // Alle Zeilen extrahieren
+    preg_match_all( '/<tr([^>]*)>(.*?)<\/tr>/si', $table_inner, $rows, PREG_SET_ORDER );
+    if ( empty( $rows ) ) return $table_html;
+
+    // Rowspan-Matrix aufbauen
+    $matrix = array();
+    $spans  = array(); // $spans[row][col] = verbleibende rowspan + Inhalt
+
+    foreach ( $rows as $ri => $row ) {
+        preg_match_all( '/<t([dh])([^>]*)>(.*?)<\/t[dh]>/si', $row[2], $cells, PREG_SET_ORDER );
+        $ci = 0;
+        $col = 0;
+        while ( $ci < count( $cells ) || isset( $spans[$ri][$col] ) ) {
+            // Wartende rowspan-Zelle einfügen
+            while ( isset( $spans[$ri][$col] ) ) {
+                $matrix[$ri][$col] = $spans[$ri][$col];
+                // Nächste Zeile vorbereiten
+                if ( $spans[$ri][$col]['rows'] > 1 ) {
+                    $spans[$ri+1][$col] = array(
+                        'tag'     => $spans[$ri][$col]['tag'],
+                        'attrs'   => $spans[$ri][$col]['attrs'],
+                        'content' => '&nbsp;',
+                        'rows'    => $spans[$ri][$col]['rows'] - 1,
+                    );
+                }
+                $col++;
+            }
+            if ( $ci >= count( $cells ) ) break;
+            $cell = $cells[$ci];
+            $tag   = $cell[1]; // d or h
+            $attrs = $cell[2];
+            $content = $cell[3] ?: '&nbsp;';
+
+            // rowspan ermitteln
+            $rowspan = 1;
+            if ( preg_match( '/rowspan=["\'](\d+)["\']/i', $attrs, $rm ) ) {
+                $rowspan = (int) $rm[1];
+                $attrs = preg_replace( '/\s*rowspan=["\'"]\d+["\']/i', '', $attrs );
+            }
+            // colspan entfernen (behalten wir als-is)
+            $matrix[$ri][$col] = array( 'tag' => $tag, 'attrs' => $attrs, 'content' => $content, 'rows' => 1 );
+
+            if ( $rowspan > 1 ) {
+                for ( $r = 1; $r < $rowspan; $r++ ) {
+                    $spans[$ri + $r][$col] = array(
+                        'tag'     => $tag,
+                        'attrs'   => $attrs,
+                        'content' => '&nbsp;',
+                        'rows'    => $rowspan - $r,
+                    );
+                }
+            }
+            $col++;
+            $ci++;
+        }
+    }
+
+    // Tabelle neu aufbauen
+    $out = '<table' . $table_attrs . '>';
+    foreach ( $matrix as $ri => $row_cells ) {
+        $row_attrs = $rows[$ri][1] ?? '';
+        $out .= '<tr' . $row_attrs . '>';
+        ksort( $row_cells );
+        foreach ( $row_cells as $cell ) {
+            $out .= '<t' . $cell['tag'] . $cell['attrs'] . '>' . $cell['content'] . '</t' . $cell['tag'] . '>';
+        }
+        $out .= '</tr>';
+    }
+    $out .= '</table>';
+    return $out;
+}
+
+
+// ── Content-Renderer: Gutenberg → druckfertiges HTML ─────────────────────────
+function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' ) {
+
+    // Abgeleitete Farben
+    $th_bg  = ( $fgcolor && $fgcolor !== '#222222' ) ? '#444444' : '#2c2c2a';
+    $th_fg  = '#ffffff';
+    $td_bg  = ( $fgcolor && $fgcolor !== '#222222' ) ? '#f4f4f4' : '#ffffff';
+    $td_fg  = '#222222';
+    $cap_fg = ( $fgcolor && $fgcolor !== '#222222' ) ? $fgcolor : '#666666';
+
+    // 0. Shortcodes auflösen (TablePress etc.)
+    $content = do_shortcode( $content );
+
+    // 1. Spectra-Galerien (selbstschließend UND Container-Form)
+    $content = preg_replace_callback(
+        '/<!--\s*wp:uagb\/image-gallery\s+(\{.*?\})\s*\/?-->/s',
+        function ( $m ) use ( $fullsize, $cap_fg ) {
+            $attrs = json_decode( $m[1], true );
+            return "\n" . blgt_render_gallery( $attrs, $fullsize, $cap_fg ) . "\n";
+        },
+        $content
+    );
+    // Reste der Container-Form entfernen
+    $content = preg_replace( '/<!--\s*\/wp:uagb\/image-gallery\s*-->/', '', $content );
+
+    // 2. Tabellen stylen (wp:table)
+    $content = preg_replace_callback(
+        '/<figure class="wp-block-table">(.*?)<\/figure>/s',
+        function ( $m ) use ( $th_bg, $th_fg, $fgcolor, $td_bg, $td_fg ) {
+            $table = $m[1];
+            $table = str_replace( '<table>', '<table style="width:100%; border-collapse:collapse; font-size:7.5pt; margin:2mm 0; background:#f4f4f4;">', $table );
+            $table = preg_replace( '/<tr([^>]*)>/', '<tr$1 style="background:#f4f4f4;">', $table );
+            $table = str_replace( '<th>', '<th style="background:' . $th_bg . '; color:' . $th_fg . '; padding:1mm; border:0.2mm solid #999; text-align:left; font-size:7.5pt;">', $table );
+            $td_style = 'padding:1mm; border:0.2mm solid #bbb; vertical-align:top; color:' . $td_fg . '; background:' . $td_bg . ';';
+            // 1. Erst Inline-Farben entfernen
+            $table = preg_replace( '/<span[^>]*style=["\'][^"\'>]*color[^"\'>]*["\'][^>]*>(.*?)<\/span>/si', '$1', $table );
+            // 2. Dann td stylen
+            $table = preg_replace( '/<td([^>]*)>/', '<td style="' . $td_style . '">', $table );
+            // 3. Dann leere tds füllen
+            $table = preg_replace( '/<td([^>]*)>\s*<\/td>/', '<td style="' . $td_style . '">&nbsp;<\/td>', $table );
+            $table = blgt_expand_rowspan( $table );
+            $table = blgt_merge_empty_cells( $table );
+            return "\n" . $table . "\n";
+        },
+        $content
+    );
+
+    // 2b. TablePress-Tabellen
+    $content = preg_replace_callback(
+        '/<table[^>]*class="[^"]*tablepress[^"]*"[^>]*>(.*?)<\/table>/s',
+        function ( $m ) use ( $th_bg, $th_fg, $fgcolor, $td_bg, $td_fg ) {
+            $table = $m[0];
+            $table = preg_replace( '/<table([^>]*)>/', '<table$1 style="width:100%; border-collapse:collapse; font-size:7.5pt; margin:2mm 0; background:#f4f4f4;">', $table );
+            $table = preg_replace( '/<tr([^>]*)>/', '<tr$1 style="background:#f4f4f4;">', $table );
+            $table = preg_replace( '/<th([^>]*)>/', '<th$1 style="background:' . $th_bg . '; color:' . $th_fg . '; padding:1mm; border:0.2mm solid #999; text-align:left; font-size:7.5pt;">', $table );
+            $td_style = 'padding:1mm; border:0.2mm solid #bbb; vertical-align:top; color:' . $td_fg . '; background:' . $td_bg . ';';
+            // 1. Erst Inline-Farben entfernen
+            $table = preg_replace( '/<span[^>]*style=["\'][^"\'>]*color[^"\'>]*["\'][^>]*>(.*?)<\/span>/si', '$1', $table );
+            // 2. Dann td stylen
+            $table = preg_replace( '/<td([^>]*)>/', '<td style="' . $td_style . '">', $table );
+            // 3. Dann leere tds füllen
+            $table = preg_replace( '/<td([^>]*)>\s*<\/td>/', '<td style="' . $td_style . '">&nbsp;<\/td>', $table );
+            $table = blgt_expand_rowspan( $table );
+            $table = blgt_merge_empty_cells( $table );
+            return "\n" . $table . "\n";
+        },
+        $content
+    );
+    $content = preg_replace( '/<div[^>]*class="[^"]*tablepress-scroll-wrapper[^"]*"[^>]*>/', '', $content );
+
+    // 2c. Spectra-Einzelbilder (wp:uagb/image)
+    // Matcht: selbstschließend (/-->) ODER mit <div>...</div> Inhalt (mit/ohne End-Kommentar)
+    $content = preg_replace_callback(
+        '/<!--\s*wp:uagb\/image\s+(\{.*?\})\s*(?:\/?-->(?:\s*<div[^>]*>.*?<\/div>(?:\s*<!--\s*\/wp:uagb\/image\s*-->)?)?|-->(?:\s*<div[^>]*>.*?<\/div>)?\s*<!--\s*\/wp:uagb\/image\s*-->)/s',
+        function ( $m ) use ( $cap_fg ) {
+            $attrs = json_decode( $m[1], true );
+            if ( empty( $attrs ) ) return '';
+            $url = $attrs['url'] ?? '';
+            if ( ! $url ) return '';
+            $cap = $attrs['caption'] ?? '';
+            return blgt_img_block( $url, $cap, $cap_fg );
+        },
+        $content
+    );
+    // Variante C: Standard wp:image Block
+    $content = preg_replace_callback(
+        '/<figure[^>]*class="[^"]*wp-block-image[^"]*"[^>]*>(.*?)<\/figure>/s',
+        function ( $m ) use ( $cap_fg ) {
+            // src aus img-Tag extrahieren (ersten src-Wert, ohne ?w=xxx)
+            if ( ! preg_match( '/\bsrc="([^"?]+)/', $m[1], $src ) ) return '';
+            $url  = $src[1];
+            $cap  = '';
+            if ( preg_match( '/<figcaption[^>]*>(.*?)<\/figcaption>/s', $m[1], $cap_m ) )
+                $cap = wp_strip_all_tags( $cap_m[1] );
+            return blgt_img_block( $url, $cap, $cap_fg );
+        },
+        $content
+    );
+
+    // 2d. Videos in Containern oder direkt → QR-Code
+    $content = preg_replace_callback(
+        '/<!--\s*wp:uagb\/container[^>]*-->.*?<!--\s*\/wp:uagb\/container\s*-->/s',
+        function ( $m ) {
+            if ( preg_match( '/<video[^>]*src=["\']([^"\']+)["\']/', $m[0], $src ) )
+                return blgt_qr_block( $src[1], '▶ Video' );
+            return wp_strip_all_tags( $m[0] );
+        },
+        $content
+    );
+    $content = preg_replace_callback(
+        '/<figure[^>]*class="[^"]*wp-block-video[^"]*"[^>]*>.*?<\/figure>/s',
+        function ( $m ) {
+            if ( preg_match( '/<video[^>]*src=["\']([^"\']+)["\']/', $m[0], $src ) )
+                return blgt_qr_block( $src[1], '▶ Video' );
+            return '';
+        },
+        $content
+    );
+
+    // 2e. YouTube/Vimeo Embeds → QR-Code
+    $content = preg_replace_callback(
+        '/<figure[^>]*class="[^"]*wp-block-embed[^"]*"[^>]*>.*?<\/figure>/s',
+        function ( $m ) {
+            if ( preg_match( '~(https?://(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/|vimeo\.com/)\S+)~', $m[0], $url ) )
+                return blgt_qr_block( rtrim( $url[1], '"\'>' ), '▶ Video' );
+            if ( preg_match( '/src=["\']([^"\']+)["\']/', $m[0], $src ) )
+                return blgt_qr_block( $src[1], '▶ Video' );
+            return '';
+        },
+        $content
+    );
+
+    // 2f. Code-Blöcke
+    $content = preg_replace_callback(
+        '/<div[^>]*class="[^"]*wp-block-kevinbatdorf-code-block-pro[^"]*"[^>]*>.*?<\/div>/s',
+        function ( $m ) {
+            if ( preg_match( '/<textarea[^>]*>(.*?)<\/textarea>/s', $m[0], $ta ) ) {
+                $code = html_entity_decode( $ta[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+                return '<div style="background:#f4f4f4; color:#222; border:0.2mm solid #ccc; padding:2mm; margin:2mm 0; font-family:monospace; font-size:7.5pt; white-space:pre-wrap; word-break:break-all;">' . esc_html( $code ) . '</div>';
+            }
+            return '';
+        },
+        $content
+    );
+    $content = preg_replace_callback(
+        '/<pre[^>]*class="[^"]*wp-block-code[^"]*"[^>]*><code[^>]*>(.*?)<\/code><\/pre>/s',
+        function ( $m ) {
+            $code = html_entity_decode( $m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+            return '<div style="background:#f4f4f4; color:#222; border:0.2mm solid #ccc; padding:2mm; margin:2mm 0; font-family:monospace; font-size:7.5pt; white-space:pre-wrap; word-break:break-all;">' . esc_html( $code ) . '</div>';
+        },
+        $content
+    );
+
+    // 3. Aufräumen
+    $content = preg_replace( '/<!--\s*wp:spacer.*?\/wp:spacer\s*-->/s', '', $content );
+    $content = preg_replace( '/<div[^>]*class="wp-block-spacer"[^>]*>.*?<\/div>/s', '', $content );
+    $content = preg_replace( '/<p>[^<]*<a[^>]*google\.com\/maps[^>]*>.*?<\/a>[^<]*<\/p>/s', '', $content );
+    $content = preg_replace( '/<!--\s*\/?wp:[^>]*-->/s', '', $content );
+
+    // 4. Standalone-Links → QR-Code (außer tel:, mailto:, intern, Bilder)
+    // Nur <p> die NICHT innerhalb einer Tabelle stehen
+    // Dafür: zuerst Tabellen schützen, dann ersetzen
+    $content = preg_replace_callback(
+        '/<p[^>]*>\s*(?:[^\x00-\x7F]{0,3}\s*)?<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)<\/a>\s*<\/p>/su',
+        function ( $m ) {
+            $url  = $m[1];
+            $text = wp_strip_all_tags( $m[2] );
+            if ( preg_match( '/^(tel|mailto|sms):/i', $url ) ) return $m[0];
+            if ( strpos( $url, home_url() ) === 0 && ! preg_match( '/\.(mp4|mov|avi|webm)$/i', $url ) ) return $m[0];
+            if ( preg_match( '/\.(jpe?g|png|gif|webp|pdf)$/i', $url ) ) return $m[0];
+            return blgt_qr_block( $url, $text );
+        },
+        // Tabellen vorher raus, danach wieder rein
+        preg_replace_callback(
+            '/<table[\s\S]*?<\/table>/i',
+            function( $t ) { return '___TABLE___' . base64_encode( $t[0] ) . '___ENDTABLE___'; },
+            $content
+        )
+    );
+    // Tabellen wiederherstellen
+    $content = preg_replace_callback(
+        '/___TABLE___([A-Za-z0-9+\/=]+)___ENDTABLE___/',
+        function( $m ) { return base64_decode( $m[1] ); },
+        $content
+    );
+
+    // 5. Leere Absätze entfernen
+    $content = preg_replace( '/<p[^>]*>\s*<\/p>/', '', $content );
+
+    return trim( $content );
+}
+
+
+// ── Bild + Caption in einem <p>-Block (mPDF trennt p nicht auf) ──────────────
+function blgt_img_block( $url, $cap, $cap_fg, $width = '100%' ) {
+    // v1.7.6: page-break-inside:avoid, damit Bild + Bildunterschrift nicht mehr
+    // über einen Seiten-/Spaltenumbruch getrennt werden (Bildunterschrift landete
+    // sonst vereinzelt oben auf der nächsten Seite/Spalte).
+    // v1.7.8: Eigentliche Ursache gefunden — bei Hochformat-Fotos mit width:100%
+    // konnte allein das Bild schon die komplette Seitenhöhe ausfüllen. Dann blieb
+    // rechnerisch KEIN Platz mehr für die Unterschrift, egal wie page-break-inside
+    // gesetzt ist (das Bild passt ja bereits genau eine Seite). Fix: max-height
+    // begrenzt das Bild so, dass auf einer vollen frischen Seite immer Platz für
+    // die Caption übrig bleibt. max-height funktioniert bei mPDF nur inline am
+    // <img>-Tag selbst (bestätigt in mPDF-Issue #366), nicht über eine CSS-Klasse.
+    $html = '<div style="page-break-inside:avoid; text-align:center; margin:2mm 0;">';
+    $html .= '<img src="' . esc_url( $url ) . '" style="width:' . $width . '; height:auto; max-height:200mm;" />';
+    if ( $cap !== '' ) {
+        $html .= '<br/><span style="font-size:9.5pt; font-style:italic; color:' . esc_attr( $cap_fg ) . ';">' . esc_html( $cap ) . '</span>';
+    }
+    $html .= '</div>';
+    return $html;
+}
+
+// ── QR-Code-Block erzeugen ────────────────────────────────────────────────────
+function blgt_qr_block( $url, $label = '' ) {
+    // Kürzen für Anzeige (max. 55 Zeichen)
+    $display = strlen( $url ) > 55 ? substr( $url, 0, 52 ) . '…' : $url;
+    $label   = $label ? esc_html( $label ) . ': ' : '';
+    return '<div style="margin:2mm 0; padding:2mm; border:0.2mm solid #ccc;">' .
+           '<barcode code="' . esc_attr( $url ) . '" type="QR" class="barcode" size="0.6" error="M" />' .
+           '<span style="font-size:7.5pt; color:#666; vertical-align:top; margin-left:2mm;">' .
+           $label . '<br/>' . esc_html( $display ) . '</span>' .
+           '</div>';
+}
+
+// ── Galerie → 2-spaltige Tabelle mit Captions ─────────────────────────────────
+// v1.7.9: Galerien werden nicht mehr als gestapelte page-break-inside:avoid-
+// Divs innerhalb von SetColumns() gerendert. Grund (siehe Rücksprache): mPDFs
+// eigene Doku sagt explizit "To create columns that span more than one page,
+// use Floating blocks" — SetColumns() ist nicht dafür ausgelegt, Blöcke beim
+// Umbruch zuverlässig zusammenzuhalten. mPDFs TABELLEN haben dagegen eine
+// eigene, dokumentierte Seitenumbruch-Logik, die page-break-inside:avoid pro
+// Zeile respektiert (siehe mPDF "Auto-layout algorithm"). Galerien werden
+// deshalb jetzt als schmucklose 2-spaltige Tabelle gerendert — ein Bildpaar
+// pro Zeile, Zeile bleibt zusammen. Die Tabelle bekommt die Marker-Klasse
+// "blgt-gallery", damit sie NICHT den Tabellen-Einspaltig-Workaround auslöst
+// (siehe $has_table in blgt_generate).
+function blgt_render_gallery( $attrs, $fullsize = false, $cap_fg = '#666666' ) {
+    if ( empty( $attrs['mediaGallery'] ) ) return '';
+
+    $items = array();
+    foreach ( $attrs['mediaGallery'] as $img ) {
+        // Large-Größe bevorzugen (schneller als full)
+        $url = ( $fullsize && isset( $img['url'] ) ) ? $img['url'] : ( isset( $img['sizes']['large']['url'] ) ? $img['sizes']['large']['url'] : ( isset( $img['url'] ) ? $img['url'] : '' ) );
+        if ( ! $url ) continue;
+
+        // Caption mit Fallback-Kette: caption → alt → leer
+        $cap = '';
+        if ( ! empty( $img['caption'] ) ) {
+            $cap = $img['caption'];
+        } elseif ( ! empty( $img['alt'] ) ) {
+            $cap = $img['alt'];
+        }
+
+        $items[] = array( 'url' => $url, 'cap' => $cap );
+    }
+    if ( empty( $items ) ) return '';
+
+    return blgt_img_grid( $items, $cap_fg );
+}
+
+// ── Bildpaare als 2-spaltige Tabelle, zeilenweise page-break-inside:avoid ────
+function blgt_img_grid( $items, $cap_fg ) {
+    // v1.7.11: Root-Cause fuer "Bilder/Captions winzig" gefunden (per PyMuPDF
+    // nachgemessen, nicht nur Screenshots angeschaut): Bei width:100%/50%
+    // INNERHALB von Tabellenzellen berechnet mPDF die noetige Mindestbreite
+    // anhand der tatsaechlichen Bild-Pixelgroesse (nicht der CSS-Prozentangabe)
+    // und schrumpft dann bei Bedarf die GESAMTE Tabelle inkl. Schriftgroesse,
+    // wenn diese Mindestbreite die Seite sprengt — mPDF behandelt Prozentwerte
+    // in Tabellen "nach bestem Ermessen", nicht zuverlaessig (siehe mPDF-Doku
+    // "Table layout" + "Auto-layout algorithm"). Gemessen: 9.5pt Caption kam
+    // nur mit 4.61pt an (~49%), UND die zwei <td> einer Zeile hatten trotz
+    // gleicher width:50%-Angabe unterschiedliche tatsaechliche Breiten.
+    // Fix: feste mm-Werte statt Prozent — damit hat mPDF nichts mehr zu raten.
+    // Inhaltsbreite 174mm (kleinster Wert der beiden Seitenprofile) / 2 Bilder
+    // je Zeile, minus Zell-Innenabstand.
+    $html = '<table class="blgt-gallery" style="width:174mm; border-collapse:collapse; margin:2mm 0;">';
+    $n = count( $items );
+    for ( $i = 0; $i < $n; $i += 2 ) {
+        $html .= '<tr style="page-break-inside:avoid;">';
+        for ( $j = $i; $j < $i + 2; $j++ ) {
+            if ( isset( $items[$j] ) ) {
+                $it = $items[$j];
+                $html .= '<td style="width:87mm; border:none; padding:2.5mm; text-align:center; vertical-align:top;">';
+                $html .= '<img src="' . esc_url( $it['url'] ) . '" style="width:82mm; height:auto; max-height:155mm;" />';
+                if ( $it['cap'] !== '' ) {
+                    $html .= '<br/><span style="font-size:9.5pt; font-style:italic; color:' . esc_attr( $cap_fg ) . ';">' . esc_html( $it['cap'] ) . '</span>';
+                }
+                $html .= '</td>';
+            } else {
+                $html .= '<td style="width:87mm; border:none;"></td>';
+            }
+        }
+        $html .= '</tr>';
+    }
+    $html .= '</table>';
+    return $html;
+}
