@@ -2,7 +2,7 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Blogtome 1.9.0\n"
+"Project-Id-Version: Blogtome 1.9.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/blogtome\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -18,267 +18,324 @@ msgstr ""
 msgid "Use as cover image"
 msgstr ""
 
-#: blogtome.php:60
-msgid "Blog to me"
+#: blogtome.php:53
+#: blogtome.php:313
+msgid "No posts in this category."
 msgstr ""
 
-#: blogtome.php:61
-msgid "Donate"
+#: blogtome.php:54
+#: blogtome.php:325
+msgid "Please choose a category first."
+msgstr ""
+
+#: blogtome.php:55
+msgid "Loading…"
+msgstr ""
+
+#: blogtome.php:56
+msgid "Could not load the post list."
 msgstr ""
 
 #: blogtome.php:68
+msgid "Not allowed."
+msgstr ""
+
+#: blogtome.php:74
+#: blogtome.php:495
+msgid "No category selected."
+msgstr ""
+
+#: blogtome.php:116
+msgid "Blog to me"
+msgstr ""
+
+#: blogtome.php:117
+msgid "Donate"
+msgstr ""
+
+#: blogtome.php:124
 msgid "Documentation"
 msgstr ""
 
 #. translators: file name of the deleted PDF
-#: blogtome.php:87
+#: blogtome.php:143
 msgid "Deleted: %s"
 msgstr ""
 
-#: blogtome.php:91
+#: blogtome.php:147
 msgid "File not found."
 msgstr ""
 
+#. translators: default heading for the table of contents; the German default word is used as msgid on purpose (see project notes: TOC language deferred to a later i18n pass)
+#: blogtome.php:172
+#: blogtome.php:263
+#: blogtome.php:679
+msgid "Inhaltsverzeichnis"
+msgstr ""
+
 #. translators: 1: file size (e.g. "2.3 MB"), 2: number of pages, 3: number of chapters
-#: blogtome.php:136
+#: blogtome.php:229
 msgid "%1$s, %2$d page, %3$d chapter"
 msgid_plural "%1$s, %2$d pages, %3$d chapters"
 msgstr[0] ""
 msgstr[1] ""
 
 #. translators: 1: link to the generated PDF, 2: file size / page / chapter summary
-#: blogtome.php:143
+#: blogtome.php:236
 msgid "PDF created: %1$s (%2$s)"
 msgstr ""
 
-#: blogtome.php:169
+#: blogtome.php:272
 msgid "Creates a print-ready PDF from all published posts of a category, sorted chronologically."
 msgstr ""
 
-#: blogtome.php:175
+#: blogtome.php:278
 msgid "Category"
 msgstr ""
 
-#: blogtome.php:178
+#: blogtome.php:281
 msgid "please choose"
 msgstr ""
 
 #. translators: 1: category slug, 2: number of posts in the category
-#: blogtome.php:184
+#: blogtome.php:287
 msgid "%1$s (%2$d post)"
 msgid_plural "%1$s (%2$d posts)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: blogtome.php:195
+#: blogtome.php:298
+msgid "Posts in this category"
+msgstr ""
+
+#: blogtome.php:301
+msgid "Select all"
+msgstr ""
+
+#: blogtome.php:302
+msgid "Deselect all"
+msgstr ""
+
+#: blogtome.php:329
+msgid "Uncheck posts to exclude them from this book — e.g. posts already included in a previous volume."
+msgstr ""
+
+#: blogtome.php:333
 msgid "Book title"
 msgstr ""
 
-#: blogtome.php:197
+#: blogtome.php:335
 msgid "Optional — empty = no title page (unless a cover image is set), no running header."
 msgstr ""
 
-#: blogtome.php:200
+#: blogtome.php:338
 msgid "Subtitle"
 msgstr ""
 
-#: blogtome.php:204
+#: blogtome.php:342
 msgid "Title page color scheme"
 msgstr ""
 
-#: blogtome.php:207
-#: blogtome.php:209
-#: blogtome.php:232
+#: blogtome.php:345
+#: blogtome.php:347
+#: blogtome.php:370
 msgid "Light"
 msgstr ""
 
-#: blogtome.php:211
-#: blogtome.php:213
-#: blogtome.php:237
+#: blogtome.php:349
+#: blogtome.php:351
+#: blogtome.php:375
 msgid "Dark"
 msgstr ""
 
-#: blogtome.php:215
-#: blogtome.php:217
+#: blogtome.php:353
+#: blogtome.php:355
 msgid "Blue"
 msgstr ""
 
-#: blogtome.php:219
+#: blogtome.php:357
 msgid "or"
 msgstr ""
 
-#: blogtome.php:220
+#: blogtome.php:358
 msgid "Custom color"
 msgstr ""
 
-#: blogtome.php:222
+#: blogtome.php:360
 msgid "Text color adjusts automatically (light/dark)."
 msgstr ""
 
-#: blogtome.php:226
+#: blogtome.php:364
 msgid "Content page color scheme"
 msgstr ""
 
-#: blogtome.php:239
+#: blogtome.php:377
 msgid "or custom colors:"
 msgstr ""
 
-#: blogtome.php:240
+#: blogtome.php:378
 msgid "Background"
 msgstr ""
 
-#: blogtome.php:243
+#: blogtome.php:381
 msgid "Text"
 msgstr ""
 
-#: blogtome.php:247
+#: blogtome.php:385
 msgid "Applies to all content pages (not the title page). Default: white background, dark text."
 msgstr ""
 
-#: blogtome.php:250
+#: blogtome.php:388
 msgid "Cover image"
 msgstr ""
 
-#: blogtome.php:259
+#: blogtome.php:397
 msgid "Choose image from media library"
 msgstr ""
 
-#: blogtome.php:260
+#: blogtome.php:398
 msgid "Remove"
 msgstr ""
 
-#: blogtome.php:261
+#: blogtome.php:399
 msgid "Optional — placed centered on the title page."
 msgstr ""
 
-#: blogtome.php:265
+#: blogtome.php:403
 msgid "Cover image size"
 msgstr ""
 
-#: blogtome.php:270
+#: blogtome.php:408
 msgid "mm"
 msgstr ""
 
-#: blogtome.php:271
+#: blogtome.php:409
 msgid "Width of the cover image (40–170 mm). Default: 120 mm."
 msgstr ""
 
-#: blogtome.php:275
+#: blogtome.php:413
 msgid "Output profile"
 msgstr ""
 
-#: blogtome.php:278
-msgid "Screen / Standard (210 × 297 mm, 72 dpi)"
+#: blogtome.php:416
+msgid "Screen / Standard (A4, display-resolution images)"
 msgstr ""
 
-#: blogtome.php:279
-msgid "Print / HighRes (216 × 303 mm with bleed, 300 dpi)"
+#: blogtome.php:417
+msgid "Print / HighRes (A4, full-resolution images)"
 msgstr ""
 
-#: blogtome.php:284
+#: blogtome.php:422
 msgid "Layout"
 msgstr ""
 
-#: blogtome.php:286
+#: blogtome.php:424
 msgid "Continuous posts (no forced page break)"
 msgstr ""
 
-#: blogtome.php:288
+#: blogtome.php:426
 msgid "Two columns (default)"
 msgstr ""
 
-#: blogtome.php:290
+#: blogtome.php:428
 msgid "One column"
 msgstr ""
 
-#: blogtome.php:291
+#: blogtome.php:429
 msgid "One column works well for text with many QR codes or large images, for example."
 msgstr ""
 
-#: blogtome.php:293
+#: blogtome.php:431
 msgid "Running header (book title · subtitle)"
 msgstr ""
 
-#: blogtome.php:297
+#: blogtome.php:433
+msgid "Table of contents"
+msgstr ""
+
+#: blogtome.php:435
+msgid "Heading:"
+msgstr ""
+
+#: blogtome.php:436
+msgid "Inserted after the title/imprint page, before the first chapter. Excluded posts (see above) do not appear here either. Heading text is free to edit (e.g. for a different language) — default: \"Inhaltsverzeichnis\"."
+msgstr ""
+
+#: blogtome.php:440
 msgid "\"About this book\""
 msgstr ""
 
 #. translators: the fixed phrase "Created with Blogtome" that is printed on the imprint page
-#: blogtome.php:311
+#: blogtome.php:454
 msgid "Appears on the imprint page (page 2) above \"%s\". Allows bold, italic, links and lists."
 msgstr ""
 
-#: blogtome.php:312
+#: blogtome.php:455
 msgid "Created with Blogtome"
 msgstr ""
 
-#: blogtome.php:318
+#: blogtome.php:461
 msgid "Create PDF"
 msgstr ""
 
-#: blogtome.php:321
+#: blogtome.php:464
 msgid "Generated PDFs"
 msgstr ""
 
-#: blogtome.php:325
+#: blogtome.php:468
 msgid "No PDFs yet."
 msgstr ""
 
-#: blogtome.php:328
+#: blogtome.php:471
 msgid "File"
 msgstr ""
 
-#: blogtome.php:328
+#: blogtome.php:471
 msgid "Size"
 msgstr ""
 
-#: blogtome.php:328
+#: blogtome.php:471
 msgid "Created"
 msgstr ""
 
-#: blogtome.php:336
+#: blogtome.php:479
 msgid "Download"
 msgstr ""
 
-#: blogtome.php:337
+#: blogtome.php:480
 msgid "Really delete?"
 msgstr ""
 
-#: blogtome.php:339
+#: blogtome.php:482
 msgid "Delete"
 msgstr ""
 
-#: blogtome.php:352
-msgid "No category selected."
-msgstr ""
-
-#: blogtome.php:362
-msgid "No published posts in this category."
+#: blogtome.php:510
+msgid "No published posts in this category (or all posts were excluded)."
 msgstr ""
 
 #. translators: filesystem path of the directory that could not be created
-#: blogtome.php:370
+#: blogtome.php:518
 msgid "Could not create output directory: %s"
 msgstr ""
 
-#: blogtome.php:418
+#: blogtome.php:557
 msgid "Blog Book"
 msgstr ""
 
 #. translators: 1: plugin version number, 2: date and time the PDF was created
-#: blogtome.php:497
+#: blogtome.php:642
 msgid "Created with Blogtome v%1$s on %2$s"
 msgstr ""
 
 #. translators: 1: original error message (usually not translated, comes from a third-party library), 2: PHP exception class, 3: file name, 4: line number
-#: blogtome.php:636
+#: blogtome.php:885
 msgid "Error: %1$s (%2$s in %3$s:%4$s)"
 msgstr ""
 
-#: blogtome.php:914
-#: blogtome.php:923
-#: blogtome.php:934
-#: blogtome.php:936
+#: blogtome.php:1230
+#: blogtome.php:1239
+#: blogtome.php:1250
+#: blogtome.php:1252
 msgid "▶ Video"
 msgstr ""
-

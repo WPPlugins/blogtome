@@ -59,4 +59,65 @@ jQuery(function ($) {
             });
         });
 
+	// -- Block 4 (neu, v1.9.5): Post-Abwahl — Checkbox-Liste bei Kategoriewechsel
+	// per AJAX neu aufbauen, plus "Select all"/"Deselect all". Die Erstanzeige
+	// beim Laden der Seite kommt server-seitig aus PHP (funktioniert ohne JS);
+	// dieser Block ersetzt die Liste nur, wenn der Nutzer die Kategorie wechselt.
+        jQuery(function($){
+            var l10n = (typeof blgtL10n !== 'undefined') ? blgtL10n : {};
+            var $select = $('#blgt_category');
+            var $list = $('#blgt_posts_list');
+
+            function escapeHtml(text) {
+                return $('<div>').text(text).html();
+            }
+
+            function renderPosts(posts) {
+                if (!posts || !posts.length) {
+                    $list.html('<p class="description" style="margin:0;">' + (l10n.noPosts || 'No posts in this category.') + '</p>');
+                    return;
+                }
+                var html = '';
+                $.each(posts, function (i, p) {
+                    html += '<label style="display:block; margin-bottom:4px;">' +
+                        '<input type="checkbox" name="blgt_post_ids[]" value="' + parseInt(p.id, 10) + '"' +
+                        (p.excluded ? '' : ' checked') + '> ' +
+                        escapeHtml(p.title) +
+                        '</label>';
+                });
+                $list.html(html);
+            }
+
+            $select.on('change', function () {
+                var catId = parseInt($(this).val(), 10);
+                if (!catId) {
+                    $list.html('<p class="description" style="margin:0;">' + (l10n.chooseCategory || 'Please choose a category first.') + '</p>');
+                    return;
+                }
+                $list.html('<p class="description" style="margin:0;">' + (l10n.loading || 'Loading…') + '</p>');
+                $.post(ajaxurl, {
+                    action: 'blgt_get_posts',
+                    cat_id: catId,
+                    nonce: l10n.postsNonce || ''
+                }).done(function (resp) {
+                    if (resp && resp.success) {
+                        renderPosts(resp.data.posts);
+                    } else {
+                        $list.html('<p class="description" style="margin:0;">' + (l10n.loadError || 'Could not load the post list.') + '</p>');
+                    }
+                }).fail(function () {
+                    $list.html('<p class="description" style="margin:0;">' + (l10n.loadError || 'Could not load the post list.') + '</p>');
+                });
+            });
+
+            $('#blgt_posts_select_all').on('click', function (e) {
+                e.preventDefault();
+                $list.find('input[type="checkbox"]').prop('checked', true);
+            });
+            $('#blgt_posts_select_none').on('click', function (e) {
+                e.preventDefault();
+                $list.find('input[type="checkbox"]').prop('checked', false);
+            });
+        });
+
 });

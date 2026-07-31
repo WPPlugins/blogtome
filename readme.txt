@@ -4,7 +4,7 @@ Donate link: https://buymeacoffee.com/uwegrunewald
 Tags: pdf, print, book, ebook, gutenberg
 Requires at least: 6.0
 Tested up to: 7.0
-Stable tag: 1.9.4
+Stable tag: 1.9.5
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,12 +17,13 @@ Blogtome automatically turns the published posts of a WordPress category into a 
 
 = Good to know =
 
-Blogtome always processes **all** published posts of the selected category – picking individual posts within a category is not currently possible. Because blog content can be built very differently depending on the blocks and plugins used, a perfect print result can't be guaranteed 100% for every possible combination – for unusual or highly individual content, it's worth checking the generated PDF before sending it to print.
+Because blog content can be built very differently depending on the blocks and plugins used, a perfect print result can't be guaranteed 100% for every possible combination – for unusual or highly individual content, it's worth checking the generated PDF before sending it to print.
 
 = Chapters & layout =
 
-* Uses all published posts of a category as individual chapters, sorted chronologically
-* Two output profiles: Screen/Standard (A4, 210 × 297 mm) or Print/HighRes (216 × 303 mm including 3 mm bleed, 300 dpi) for professional print services
+* Uses all published posts of a category as individual chapters, sorted chronologically – individual posts can be excluded, e.g. to leave out posts already included in a previous volume
+* Optional, automatically generated table of contents with clickable links and a freely editable heading
+* Two output profiles: Screen/Standard (A4, display-resolution images) or Print/HighRes (A4, full-resolution images) for sharper results when actually printing
 * One- or two-column layout, automatically switches to one column for chapters containing tables
 * Optional header with book title/subtitle, continuous or per-chapter page numbering
 * Freely choosable background and text colors for the title page and content
@@ -66,7 +67,7 @@ No. Blogtome works with regular Gutenberg posts without any additional plugins. 
 
 = Can I order the PDF directly from a print service? =
 
-The "Print / HighRes" profile produces a PDF with 3 mm bleed and 300 dpi at a final size of 216 × 303 mm, which is what many print-on-demand services expect. Please still check the exact requirements of your chosen print service before ordering.
+The "Print / HighRes" profile embeds full-resolution images instead of the smaller versions used for on-screen viewing, and produces a regular A4 PDF that most print-on-demand services accept directly, with no special bleed or trim format required. Please still check the exact requirements of your chosen print service before ordering.
 
 = Where do I find the generated PDFs? =
 
@@ -75,9 +76,17 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 == Screenshots ==
 
 1. Settings page with category selection, layout and color options
-2. List of already generated PDFs with download and delete functionality
 
 == Changelog ==
+
+= 1.9.5 =
+* Added an optional, automatically generated table of contents with clickable links and a freely editable heading (default: "Inhaltsverzeichnis")
+* Individual posts within a category can now be excluded from the generated book, e.g. to leave out posts already included in a previous volume
+* Line breaks in the "About this book" text field are now correctly carried over into the generated PDF
+* Print/HighRes profile now embeds full-resolution images for every image, not just those inside image galleries
+* Simplified page format: removed the special 3 mm bleed / mirrored-margin page format previously tailored to one specific print-on-demand provider – Print/HighRes now uses the same A4 format as Screen/Standard, since most current print services accept a regular PDF directly
+* Fixed header/footer sometimes missing on individual pages depending on chapter count and page parity
+* Fixed video/link QR-code placeholders occasionally being split across a page or column break
 
 = 1.9.4 =
 * Fixed excessive PDF size/page count introduced by the 1.9.2/1.9.3 gallery fix: images in detected native galleries now respect the selected profile (Screen/Standard uses the moderate size WordPress already serves, Print/HighRes uses the original resolution) instead of always embedding the largest available image

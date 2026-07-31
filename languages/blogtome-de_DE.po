@@ -1,10 +1,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Blogtome 1.9.0\n"
+"Project-Id-Version: Blogtome 1.9.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/blogtome\n"
-"POT-Creation-Date: 2026-07-20 20:00+0000\n"
-"PO-Revision-Date: 2026-07-20 20:00+0000\n"
+"POT-Creation-Date: 2026-07-31 09:00+0000\n"
+"PO-Revision-Date: 2026-07-31 09:00+0000\n"
 "Last-Translator: Uwe Grunewald <uwe.grunewald@gmail.com>\n"
 "Language-Team: German\n"
 "Language: de_DE\n"
@@ -19,6 +19,24 @@ msgstr "Titelbild auswählen"
 
 msgid "Use as cover image"
 msgstr "Als Titelbild verwenden"
+
+msgid "No posts in this category."
+msgstr "Keine Beiträge in dieser Kategorie."
+
+msgid "Please choose a category first."
+msgstr "Bitte zuerst eine Kategorie auswählen."
+
+msgid "Loading…"
+msgstr "Lädt…"
+
+msgid "Could not load the post list."
+msgstr "Die Beitragsliste konnte nicht geladen werden."
+
+msgid "Not allowed."
+msgstr "Nicht erlaubt."
+
+msgid "No category selected."
+msgstr "Keine Kategorie ausgewählt."
 
 msgid "Blog to me"
 msgstr "Zu Blogtome"
@@ -35,6 +53,14 @@ msgstr "Gelöscht: %s"
 msgid "File not found."
 msgstr "Datei nicht gefunden."
 
+msgid "Inhaltsverzeichnis"
+msgstr "Inhaltsverzeichnis"
+
+msgid "%1$s, %2$d page, %3$d chapter"
+msgid_plural "%1$s, %2$d pages, %3$d chapters"
+msgstr[0] "%1$s, %2$d Seite, %3$d Kapitel"
+msgstr[1] "%1$s, %2$d Seiten, %3$d Kapitel"
+
 msgid "PDF created: %1$s (%2$s)"
 msgstr "PDF erstellt: %1$s (%2$s)"
 
@@ -50,6 +76,27 @@ msgstr "Kategorie"
 
 msgid "please choose"
 msgstr "bitte auswählen"
+
+msgid "%1$s (%2$d post)"
+msgid_plural "%1$s (%2$d posts)"
+msgstr[0] "%1$s (%2$d Beitrag)"
+msgstr[1] "%1$s (%2$d Beiträge)"
+
+msgid "Posts in this category"
+msgstr "Beiträge in dieser Kategorie"
+
+msgid "Select all"
+msgstr "Alle auswählen"
+
+msgid "Deselect all"
+msgstr "Alle abwählen"
+
+msgid ""
+"Uncheck posts to exclude them from this book — e.g. posts already included "
+"in a previous volume."
+msgstr ""
+"Beiträge abwählen, um sie aus diesem Buch auszuschließen — z. B. Beiträge, "
+"die bereits in einem vorherigen Band enthalten waren."
 
 msgid "Book title"
 msgstr "Buchtitel"
@@ -128,11 +175,11 @@ msgstr "Breite des Titelbilds (40–170 mm). Standard: 120 mm."
 msgid "Output profile"
 msgstr "Ausgabeprofil"
 
-msgid "Screen / Standard (210 × 297 mm, 72 dpi)"
-msgstr "Bildschirm / Standard (210 × 297 mm, 72 dpi)"
+msgid "Screen / Standard (A4, display-resolution images)"
+msgstr "Bildschirm / Standard (A4, Bildschirm-Auflösung)"
 
-msgid "Print / HighRes (216 × 303 mm with bleed, 300 dpi)"
-msgstr "Druck / HighRes (216 × 303 mm inkl. Beschnitt, 300 dpi)"
+msgid "Print / HighRes (A4, full-resolution images)"
+msgstr "Druck / HighRes (A4, volle Bildauflösung)"
 
 msgid "Layout"
 msgstr "Layout"
@@ -155,6 +202,21 @@ msgstr ""
 
 msgid "Running header (book title · subtitle)"
 msgstr "Laufende Kopfzeile (Buchtitel · Untertitel)"
+
+msgid "Table of contents"
+msgstr "Inhaltsverzeichnis"
+
+msgid "Heading:"
+msgstr "Überschrift:"
+
+msgid ""
+"Inserted after the title/imprint page, before the first chapter. Excluded "
+"posts (see above) do not appear here either. Heading text is free to edit "
+"(e.g. for a different language) — default: \"Inhaltsverzeichnis\"."
+msgstr ""
+"Wird nach der Titel-/Impressumsseite eingefügt, vor dem ersten Kapitel. "
+"Abgewählte Beiträge (siehe oben) fehlen auch hier. Der Text ist frei "
+"editierbar (z. B. für eine andere Sprache) — Standard: „Inhaltsverzeichnis“."
 
 msgid "\"About this book\""
 msgstr "„Über dieses Buch“"
@@ -196,11 +258,8 @@ msgstr "Wirklich löschen?"
 msgid "Delete"
 msgstr "Löschen"
 
-msgid "No category selected."
-msgstr "Keine Kategorie ausgewählt."
-
-msgid "No published posts in this category."
-msgstr "Keine veröffentlichten Beiträge in dieser Kategorie."
+msgid "No published posts in this category (or all posts were excluded)."
+msgstr "Keine veröffentlichten Beiträge in dieser Kategorie (oder alle Beiträge wurden abgewählt)."
 
 msgid "Could not create output directory: %s"
 msgstr "Ausgabeverzeichnis konnte nicht erstellt werden: %s"
@@ -216,13 +275,3 @@ msgstr "Fehler: %1$s (%2$s in %3$s:%4$s)"
 
 msgid "▶ Video"
 msgstr "▶ Video"
-
-msgid "%1$s, %2$d page, %3$d chapter"
-msgid_plural "%1$s, %2$d pages, %3$d chapters"
-msgstr[0] "%1$s, %2$d Seite, %3$d Kapitel"
-msgstr[1] "%1$s, %2$d Seiten, %3$d Kapitel"
-
-msgid "%1$s (%2$d post)"
-msgid_plural "%1$s (%2$d posts)"
-msgstr[0] "%1$s (%2$d Beitrag)"
-msgstr[1] "%1$s (%2$d Beiträge)"

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Blogtome
  * Description: Creates a print-ready book PDF from the posts of a category.
- * Version: 1.9.4
+ * Version: 1.9.5
  * Author: grunewald.one
  * Author URI: https://www.grunewald.one
  * Requires at least: 6.0
@@ -40,7 +40,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
             'blgt-admin',
             plugins_url( 'assets/js/admin.js', __FILE__ ),
             array( 'jquery' ),
-            '1.9.4',
+            '1.9.5',
             true
         );
         // Strings, die im JS gebraucht werden, lassen sich nicht mit __() übersetzen
@@ -49,9 +49,65 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
         wp_localize_script( 'blgt-admin', 'blgtL10n', array(
             'chooseCoverImage' => __( 'Choose cover image', 'blogtome' ),
             'useAsCoverImage'  => __( 'Use as cover image', 'blogtome' ),
+            // v1.9.5: Strings für die dynamische Post-Liste (Post-Abwahl-Feature)
+            'noPosts'          => __( 'No posts in this category.', 'blogtome' ),
+            'chooseCategory'   => __( 'Please choose a category first.', 'blogtome' ),
+            'loading'          => __( 'Loading…', 'blogtome' ),
+            'loadError'        => __( 'Could not load the post list.', 'blogtome' ),
+            'postsNonce'       => wp_create_nonce( 'blgt_get_posts' ),
         ) );
     }
 } );
+
+// ── v1.9.5: AJAX — Posts einer Kategorie inkl. bisherigem Abwahl-Status ──────
+// Wird vom Admin-JS aufgerufen, sobald die Kategorie im Formular gewechselt
+// wird, damit die Checkbox-Liste ohne Neuladen der Seite aktualisiert wird.
+add_action( 'wp_ajax_blgt_get_posts', 'blgt_ajax_get_posts' );
+function blgt_ajax_get_posts() {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_send_json_error( array( 'message' => __( 'Not allowed.', 'blogtome' ) ), 403 );
+    }
+    check_ajax_referer( 'blgt_get_posts', 'nonce' );
+
+    $cat_id = isset( $_POST['cat_id'] ) ? (int) $_POST['cat_id'] : 0;
+    if ( ! $cat_id ) {
+        wp_send_json_error( array( 'message' => __( 'No category selected.', 'blogtome' ) ) );
+    }
+
+    $saved = get_option( 'blgt_last_settings', array() );
+    $excluded_by_category = ( isset( $saved['excluded_by_category'] ) && is_array( $saved['excluded_by_category'] ) )
+        ? $saved['excluded_by_category']
+        : array();
+    $excluded = isset( $excluded_by_category[ $cat_id ] ) ? array_map( 'intval', (array) $excluded_by_category[ $cat_id ] ) : array();
+
+    wp_send_json_success( array( 'posts' => blgt_get_category_posts_data( $cat_id, $excluded ) ) );
+}
+
+// ── v1.9.5: Posts einer Kategorie mit Auswahl-/Abwahl-Status ermitteln ───────
+// Gemeinsam genutzt vom Seitenaufbau (erste Anzeige) UND vom AJAX-Handler
+// (Kategoriewechsel ohne Neuladen), damit beide garantiert dieselbe Logik
+// verwenden (Reihenfolge, welche Posts als "included"/"excluded" gelten).
+function blgt_get_category_posts_data( $cat_id, array $excluded_ids = array() ) {
+    $excluded_ids = array_map( 'intval', $excluded_ids );
+    $post_ids = get_posts( array(
+        'category'    => $cat_id,
+        'numberposts' => -1,
+        'orderby'     => 'date',
+        'order'       => 'ASC',
+        'post_status' => 'publish',
+        'fields'      => 'ids',
+    ) );
+
+    $data = array();
+    foreach ( $post_ids as $post_id ) {
+        $data[] = array(
+            'id'       => (int) $post_id,
+            'title'    => html_entity_decode( get_the_title( $post_id ), ENT_QUOTES, 'UTF-8' ),
+            'excluded' => in_array( (int) $post_id, $excluded_ids, true ),
+        );
+    }
+    return $data;
+}
 
 // Aktionslink "Blog to me" in der Plugin-Liste (springt direkt zur Tools-Seite,
 // da diese unter "Werkzeuge" sonst leicht uebersehen wird)
@@ -107,9 +163,43 @@ function blgt_admin_page() {
         $continuous   = ! empty( $_POST['blgt_continuous'] );
         $two_columns  = ! isset( $_POST['blgt_columns'] ) || $_POST['blgt_columns'] === '2';
         $show_header  = ! empty( $_POST['blgt_show_header'] );
+        $show_toc     = ! empty( $_POST['blgt_show_toc'] );
+        // v1.9.5-Fix: TOC-Überschrift war hart auf Englisch ("Table of contents")
+        // codiert. Jetzt frei editierbares Textfeld, Default Deutsch (wie book_title
+        // ein einfaches Freitextfeld, keine .po/.mo-Übersetzung nötig).
+        $toc_heading = isset( $_POST['blgt_toc_heading'] ) ? sanitize_text_field( wp_unslash( $_POST['blgt_toc_heading'] ) ) : '';
+        if ( $toc_heading === '' ) {
+            $toc_heading = __( 'Inhaltsverzeichnis', 'blogtome' );
+        }
         $about_text = wp_kses_post( wp_unslash( $_POST['blgt_about'] ?? '' ) );
 
-        $result = blgt_generate( $cat_id, $title, $subtitle, $bgcolor, $cover_id, $profile, $continuous, $cover_size, $content_bgcolor, $content_fgcolor, $about_text, $two_columns, $show_header );
+        // v1.9.5: Post-Abwahl. $all_ids = ALLE veroeffentlichten Posts der
+        // gewaehlten Kategorie (unabhaengig davon, was im Formular ankam);
+        // $included_ids = die tatsaechlich angehakten Checkboxen. Die Differenz
+        // ergibt die auszuschliessenden IDs. Fehlt das Feld komplett im Request
+        // (z.B. sehr altes gecachtes Formular ohne JS), wird sicherheitshalber
+        // NICHTS ausgeschlossen — sonst wuerde ein leeres Formularfeld versehentlich
+        // das ganze Buch leerraeumen.
+        $all_ids = $cat_id ? get_posts( array(
+            'category'    => $cat_id,
+            'numberposts' => -1,
+            'post_status' => 'publish',
+            'fields'      => 'ids',
+        ) ) : array();
+        $included_ids = isset( $_POST['blgt_post_ids'] )
+            ? array_map( 'intval', (array) wp_unslash( $_POST['blgt_post_ids'] ) )
+            : $all_ids;
+        $excluded_ids = array_values( array_diff( $all_ids, $included_ids ) );
+
+        $result = blgt_generate( $cat_id, $title, $subtitle, $bgcolor, $cover_id, $profile, $continuous, $cover_size, $content_bgcolor, $content_fgcolor, $about_text, $two_columns, $show_header, $excluded_ids, $show_toc, $toc_heading );
+
+        // Ausgeschlossene IDs PRO Kategorie merken (nicht global), damit die
+        // Abwahl einer Kategorie nicht die einer anderen ueberschreibt.
+        $prev_settings = get_option( 'blgt_last_settings', array() );
+        $excluded_by_category = ( isset( $prev_settings['excluded_by_category'] ) && is_array( $prev_settings['excluded_by_category'] ) )
+            ? $prev_settings['excluded_by_category']
+            : array();
+        $excluded_by_category[ $cat_id ] = $excluded_ids;
 
         update_option( 'blgt_last_settings', array(
             'category'        => $cat_id,
@@ -125,6 +215,9 @@ function blgt_admin_page() {
             'two_columns'     => $two_columns,
             'about_text'      => $about_text,
             'show_header'     => $show_header,
+            'show_toc'        => $show_toc,
+            'toc_heading'     => $toc_heading,
+            'excluded_by_category' => $excluded_by_category,
         ) );
 
         if ( is_wp_error( $result ) ) {
@@ -143,8 +236,12 @@ function blgt_admin_page() {
                 esc_html__( 'PDF created: %1$s (%2$s)', 'blogtome' ),
                 $file_link,
                 $details
-            ) . '</p>'
-                . '</div>';
+            ) . '</p>';
+            // v1.9.5: Temporäre Bild-Debug-Ausgabe (Runde 1+2) wieder entfernt —
+            // Diagnose abgeschlossen (siehe Notion: reale Fotos funktionieren
+            // einwandfrei, Ursache bei synthetischen API-Testbildern war trotz
+            // aller Checks nicht auffindbar, kein Release-Blocker).
+            $result_html .= '</div>';
         }
     }
 
@@ -162,10 +259,25 @@ function blgt_admin_page() {
     $s_continuous  = isset( $saved['continuous'] )   ? (bool) $saved['continuous']       : true;
     $s_two_columns = isset( $saved['two_columns'] )  ? (bool) $saved['two_columns']       : true;
     $s_show_header = isset( $saved['show_header'] )  ? (bool) $saved['show_header']       : true;
+    $s_show_toc    = isset( $saved['show_toc'] )     ? (bool) $saved['show_toc']          : true;
+    $s_toc_heading = ( isset( $saved['toc_heading'] ) && $saved['toc_heading'] !== '' ) ? $saved['toc_heading'] : __( 'Inhaltsverzeichnis', 'blogtome' );
     $s_about_text  = isset( $saved['about_text'] )   ? $saved['about_text']              : '';
+    // v1.9.5: bisherige Post-Abwahl je Kategorie (fuer die Erstanzeige der Checkbox-Liste)
+    $s_excluded_by_category = ( isset( $saved['excluded_by_category'] ) && is_array( $saved['excluded_by_category'] ) )
+        ? $saved['excluded_by_category']
+        : array();
+    ?>
+    <?php
+    // v1.9.5-Fix: Versionsnummer in der Admin-Überschrift war hart codiert
+    // ("v1.9.4") statt aus dem Plugin-Header gelesen — bei jedem Versions-
+    // sprung bisher manuell zu pflegen und leicht zu vergessen (genau das ist
+    // hier passiert). Jetzt wie an der Stelle, die "Created with Blogtome
+    // vX.X" ins PDF schreibt, per Regex aus dem eigenen Datei-Header gelesen.
+    preg_match( '/Version:\s*([\d.]+)/', file_get_contents( __FILE__ ), $blgt_admin_version_m );
+    $blgt_admin_version = $blgt_admin_version_m[1] ?? '';
     ?>
     <div class="wrap">
-        <h1>Blogtome <span style="font-size:12px;color:#888;">v1.9.4</span></h1>
+        <h1>Blogtome <span style="font-size:12px;color:#888;">v<?php echo esc_html( $blgt_admin_version ); ?></span></h1>
         <p><?php esc_html_e( 'Creates a print-ready PDF from all published posts of a category, sorted chronologically.', 'blogtome' ); ?></p>
         <?php echo wp_kses_post( $result_html ); ?>
         <form method="post">
@@ -189,6 +301,41 @@ function blgt_admin_page() {
                                 </option>
                             <?php endforeach; ?>
                         </select>
+                    </td>
+                </tr>
+                <tr>
+                    <th><?php esc_html_e( 'Posts in this category', 'blogtome' ); ?></th>
+                    <td>
+                        <div style="margin-bottom:6px;">
+                            <button type="button" class="button button-small" id="blgt_posts_select_all"><?php esc_html_e( 'Select all', 'blogtome' ); ?></button>
+                            <button type="button" class="button button-small" id="blgt_posts_select_none"><?php esc_html_e( 'Deselect all', 'blogtome' ); ?></button>
+                        </div>
+                        <div id="blgt_posts_list" style="max-height:220px; overflow-y:auto; border:1px solid #dcdcde; padding:8px; background:#fff; max-width:500px;">
+                            <?php
+                            // v1.9.5: Erstanzeige ohne AJAX (funktioniert auch ohne JS).
+                            // Der JS-Handler in admin.js ersetzt diese Liste dynamisch,
+                            // sobald die Kategorie gewechselt wird.
+                            if ( $s_cat > 0 ) {
+                                $s_excluded = isset( $s_excluded_by_category[ $s_cat ] ) ? $s_excluded_by_category[ $s_cat ] : array();
+                                $s_posts_data = blgt_get_category_posts_data( $s_cat, $s_excluded );
+                                if ( empty( $s_posts_data ) ) {
+                                    echo '<p class="description" style="margin:0;">' . esc_html__( 'No posts in this category.', 'blogtome' ) . '</p>';
+                                } else {
+                                    foreach ( $s_posts_data as $p ) {
+                                        printf(
+                                            '<label style="display:block; margin-bottom:4px;"><input type="checkbox" name="blgt_post_ids[]" value="%1$d"%2$s> %3$s</label>',
+                                            (int) $p['id'],
+                                            $p['excluded'] ? '' : ' checked',
+                                            esc_html( $p['title'] )
+                                        );
+                                    }
+                                }
+                            } else {
+                                echo '<p class="description" style="margin:0;">' . esc_html__( 'Please choose a category first.', 'blogtome' ) . '</p>';
+                            }
+                            ?>
+                        </div>
+                        <p class="description"><?php esc_html_e( 'Uncheck posts to exclude them from this book — e.g. posts already included in a previous volume.', 'blogtome' ); ?></p>
                     </td>
                 </tr>
                 <tr>
@@ -275,8 +422,8 @@ function blgt_admin_page() {
                     <th><label for="blgt_profile"><?php esc_html_e( 'Output profile', 'blogtome' ); ?></label></th>
                     <td>
                         <select name="blgt_profile" id="blgt_profile">
-                            <option value="screen" <?php selected( $s_profile, 'screen' ); ?>><?php esc_html_e( 'Screen / Standard (210 × 297 mm, 72 dpi)', 'blogtome' ); ?></option>
-                            <option value="wmd" <?php selected( $s_profile, 'wmd' ); ?>><?php esc_html_e( 'Print / HighRes (216 × 303 mm with bleed, 300 dpi)', 'blogtome' ); ?></option>
+                            <option value="screen" <?php selected( $s_profile, 'screen' ); ?>><?php esc_html_e( 'Screen / Standard (A4, display-resolution images)', 'blogtome' ); ?></option>
+                            <option value="wmd" <?php selected( $s_profile, 'wmd' ); ?>><?php esc_html_e( 'Print / HighRes (A4, full-resolution images)', 'blogtome' ); ?></option>
                         </select>
                     </td>
                 </tr>
@@ -291,6 +438,11 @@ function blgt_admin_page() {
                         <p class="description"><?php esc_html_e( 'One column works well for text with many QR codes or large images, for example.', 'blogtome' ); ?></p>
                         <br>
                         <label><input type="checkbox" name="blgt_show_header" value="1" <?php checked( $s_show_header ); ?>> <?php esc_html_e( 'Running header (book title · subtitle)', 'blogtome' ); ?></label>
+                        <br>
+                        <label><input type="checkbox" name="blgt_show_toc" value="1" <?php checked( $s_show_toc ); ?>> <?php esc_html_e( 'Table of contents', 'blogtome' ); ?></label>
+                        &nbsp;&nbsp;
+                        <label><?php esc_html_e( 'Heading:', 'blogtome' ); ?> <input type="text" name="blgt_toc_heading" class="regular-text" value="<?php echo esc_attr( $s_toc_heading ); ?>"></label>
+                        <p class="description"><?php esc_html_e( 'Inserted after the title/imprint page, before the first chapter. Excluded posts (see above) do not appear here either. Heading text is free to edit (e.g. for a different language) — default: "Inhaltsverzeichnis".', 'blogtome' ); ?></p>
                     </td>
                 </tr>
                 <tr>
@@ -347,19 +499,24 @@ function blgt_admin_page() {
 }
 
 // ── PDF-Generierung ───────────────────────────────────────────────────────────
-function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $cover_id = 0, $profile = 'screen', $continuous = true, $cover_size = 120, $content_bgcolor = '#ffffff', $content_fgcolor = '#222222', $about_text = '', $two_columns = true, $show_header = true ) {
+function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $cover_id = 0, $profile = 'screen', $continuous = true, $cover_size = 120, $content_bgcolor = '#ffffff', $content_fgcolor = '#222222', $about_text = '', $two_columns = true, $show_header = true, $excluded_ids = array(), $show_toc = true, $toc_heading = '' ) {
 
     if ( ! $cat_id ) return new WP_Error( 'no_cat', __( 'No category selected.', 'blogtome' ) );
 
+    // v1.9.5: $excluded_ids (post__not_in) ermoeglicht die Abwahl einzelner
+    // Posts innerhalb der Kategorie, z.B. wenn diese bereits in einem
+    // frueheren Band enthalten waren. Leeres Array = keine Einschraenkung,
+    // Verhalten bleibt dann identisch zu vor 1.9.5.
     $posts = get_posts( array(
         'category'    => $cat_id,
         'numberposts' => -1,
         'orderby'     => 'date',
         'order'       => 'ASC',
         'post_status' => 'publish',
+        'post__not_in' => array_map( 'intval', $excluded_ids ),
     ) );
 
-    if ( empty( $posts ) ) return new WP_Error( 'no_posts', __( 'No published posts in this category.', 'blogtome' ) );
+    if ( empty( $posts ) ) return new WP_Error( 'no_posts', __( 'No published posts in this category (or all posts were excluded).', 'blogtome' ) );
 
     $upload = wp_upload_dir();
     $outdir = $upload['basedir'] . '/gbl-books';
@@ -379,27 +536,21 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
         $config_defaults = ( new \Blgt\Vendor\Mpdf\Config\ConfigVariables() )->getDefaults();
         $font_defaults   = ( new \Blgt\Vendor\Mpdf\Config\FontVariables() )->getDefaults();
 
-        // Profil-abhängige Seitengeometrie
-        // WMD-Innenteil: Endformat A4 + 3 mm Beschnitt umlaufend = 216 × 303 mm.
-        // Ränder inkl. Beschnitt so gewählt, dass Inhalte >9 mm vom Datenformat-Rand
-        // liegen (3 mm Beschnitt + 6 mm Sicherheitsabstand); Bundsteg innen größer.
-        if ( $profile === 'wmd' ) {
-            $mpdf_geometry = array(
-                'format'        => array( 216, 303 ),
-                'margin_left'   => 21,  // Innenrand (Bund) — mirrorMargins spiegelt
-                'margin_right'  => 15,
-                'margin_top'    => 18,
-                'margin_bottom' => 22,
-            );
-        } else {
-            $mpdf_geometry = array(
-                'format'        => 'A4',
-                'margin_left'   => 18,
-                'margin_right'  => 18,
-                'margin_top'    => 20,
-                'margin_bottom' => 22,
-            );
-        }
+        // v1.9.5-Fix (Runde 7): Der bisherige WMD-Beschnitt (216×303mm mit 3mm
+        // umlaufendem Rand + gespiegelten Rändern für die Bindung) war auf die
+        // Druckvorgaben EINES bestimmten Print-on-Demand-Anbieters zugeschnitten.
+        // Andere/aktuelle Anbieter (z. B. CopyCrea) verlangen laut Uwe keinen
+        // Beschnitt — "PDF schicken und gut". Rücksprache mit Uwe: Beschnitt und
+        // gespiegelte Ränder komplett entfernt. Print/HighRes unterscheidet sich
+        // von Standard jetzt NUR noch in der Bildauflösung (siehe $fullsize),
+        // die Seitengeometrie ist für beide Profile identisch (A4).
+        $mpdf_geometry = array(
+            'format'        => 'A4',
+            'margin_left'   => 18,
+            'margin_right'  => 18,
+            'margin_top'    => 20,
+            'margin_bottom' => 22,
+        );
 
         $mpdf = new \Blgt\Vendor\Mpdf\Mpdf( array_merge( $mpdf_geometry, array(
             'mode'           => 'utf-8',
@@ -411,9 +562,6 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             'backupSubsFont' => array( 'dejavusanscondensed', 'notoemoji' ),
         ) ) );
         $mpdf->useSubstitutions = true;
-        if ( $profile === 'wmd' ) {
-            $mpdf->mirrorMargins = 1; // Buchlayout: Innen-/Außenränder wechseln je Seite
-        }
 
         $mpdf->SetTitle( $book_title !== '' ? $book_title : __( 'Blog Book', 'blogtome' ) );
         $mpdf->SetAuthor( get_bloginfo( 'name' ) );
@@ -483,7 +631,13 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             if ( $about_text !== '' ) {
                 $mpdf->WriteHTML(
                     '<div style="font-size:10.5pt; line-height:1.6; color:' . esc_attr( $cf ) . '; margin-bottom:8mm;">' .
-                    wp_kses_post( $about_text ) .
+                    // v1.9.5: wpautop() ergänzt. Vorher lief $about_text nur durch
+                    // wp_kses_post() — reine Zeilenumbrüche (einfaches Enter im
+                    // "Über dieses Buch"-Editor, ohne neuen Absatz) wurden dadurch im
+                    // HTML zu simplen Leerzeichen zusammengefasst und waren im PDF
+                    // nicht mehr sichtbar. wpautop() ist das WordPress-Standardmuster
+                    // dafür: doppelte Zeilenumbrüche werden zu <p>, einzelne zu <br />.
+                    wpautop( wp_kses_post( $about_text ) ) .
                     '</div>'
                 );
             }
@@ -499,6 +653,78 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
                 $now
             );
             $mpdf->WriteHTML( '<div style="text-align:center; font-size:9pt; color:' . esc_attr( $cf ) . ';">' . esc_html( $imprint_line ) . '</div>' );
+        }
+
+        // ── v1.9.5: Inhaltsverzeichnis (TOC) ─────────────────────────────────
+        // mPDFs eingebaute TOC-Funktion: TOCpagebreak() reserviert an dieser
+        // Stelle eine (oder mehrere) Seite(n), die mPDF automatisch füllt,
+        // sobald am Ende der Generierung alle <tocentry>-Einträge bekannt sind
+        // (kein manueller Zweidurchlauf nötig). Abgewählte Posts stehen hier
+        // NICHT drin, weil $posts (siehe get_posts oben) schon per post__not_in
+        // gefiltert ist, bevor die Kapitel-Schleife läuft — die TOC-Einträge
+        // entstehen erst unten, pro Post in $posts.
+        if ( $show_toc ) {
+            if ( ! $has_cover_page ) {
+                // Ohne Titelseite/Impressum gab es bisher noch keine eigene
+                // Seite — die braucht die TOC aber trotzdem.
+                $mpdf->AddPage();
+            }
+            // v1.9.5-Fix: TOCpagebreak() (ohne "ByArray") nimmt seine Parameter
+            // POSITIONSBASIERT entgegen (erstes Argument ist $font, ein String) —
+            // ein assoziatives Array als einziges Argument landet komplett im
+            // ungenutzten $font-Parameter und wird von mPDF stillschweigend
+            // ignoriert. Das erklärt zwei Symptome auf einmal: die fehlende
+            // Überschrift (toc-preHTML kam nie an) UND die Kopf-/Fusszeile auf der
+            // TOC-Seite (die Unterdrückung toc-*-value=-1 kam ebenfalls nie an,
+            // daher übernahm mPDF laut eigener Doku die Kopf-/Fusszeile "der
+            // zuletzt geschriebenen Seite" beim finalen Output()).
+            // Richtige Funktion für ein Array: TOCpagebreakByArray() — und DIESE
+            // Funktion nutzt eigene Schlüsselnamen (Unterstrich, kein "toc-"
+            // Präfix mit Bindestrich): toc_preHTML, TOCuseLinking, toc_ohvalue
+            // usw. (siehe mPDF-Doku TOCpagebreakByArray()).
+            // v1.9.5-Fix: Überschrift war hart auf Englisch ("Table of contents")
+            // codiert. Jetzt aus dem neuen, frei editierbaren $toc_heading-Textfeld
+            // (Default "Inhaltsverzeichnis", analog zu Buchtitel/Untertitel).
+            $toc_heading_safe = $toc_heading !== '' ? $toc_heading : __( 'Inhaltsverzeichnis', 'blogtome' );
+            // v1.9.5-Fix (Runde 3): TOCpagebreakByArray() erzeugt SELBST schon den
+            // Seitenumbruch zur TOC und zurück zum weiterlaufenden Dokument. Der
+            // bisherige zusätzliche $mpdf->AddPage('','',1) direkt danach (im
+            // ersten Kapitel-Schleifendurchlauf) war deshalb ein ZWEITER,
+            // überflüssiger Seitenumbruch — genau das Muster aus einem bekannten
+            // mPDF-Bug/Verhalten ("doubled page break" nach tocpagebreak, siehe
+            // github.com/mpdf/mpdf/issues/798): die Folge war eine zusätzliche
+            // Leerseite zwischen TOC und Kapitel 1 (Uwes gemeldete "3. TOC-Seite,
+            // die raus muss"). Fix: den Seitenzahl-Reset (bisher per separatem
+            // AddPage('','',1) erledigt) jetzt direkt HIER über den
+            // "resetpagenum"-Parameter von TOCpagebreakByArray() setzen — der ist
+            // exakt dafür gedacht (gilt für das Dokument, wie es NACH der TOC
+            // weiterläuft) und braucht keinen zusätzlichen Seitenumbruch.
+            // v1.9.5-Fix (Runde 4): 2. TOC-Seite (die "Reserve"-Seite, falls das
+            // Inhaltsverzeichnis mal länger wird) bekam nach dem ODD/EVEN-Fix oben
+            // plötzlich Kopf-/Fusszeile UND Seitenzahl "4" — vorher unauffällig leer.
+            // Ursache: toc_ohvalue/toc_ofvalue unterdrücken laut mPDF-Doku NUR die
+            // ODD-Seite der TOC. Die gerade (EVEN) 2. TOC-Seite hatte dafür nie eine
+            // eigene Unterdrückung und erbte deshalb (wie zuvor bei den Kapiteln)
+            // beim finalen Output() die zuletzt gesetzte EVEN-Kopf-/Fusszeile — die
+            // durch den Kapitel-Fix jetzt aber erstmals überhaupt existiert. Exakt
+            // dasselbe Muster wie der Kapitel-Bug, nur auf der TOC-eigenen Seite.
+            // Fix: zusätzlich toc_ehvalue/toc_efvalue=-1 setzen (das EVEN-Gegenstück).
+            $mpdf->TOCpagebreakByArray( array(
+                'TOCusePaging'  => true,
+                'TOCuseLinking' => true,
+                'toc_preHTML'   => '<h1 style="font-size:19pt; margin-bottom:6mm;">' . esc_html( $toc_heading_safe ) . '</h1>',
+                // Kopf-/Fusszeile auf der TOC-Seite bewusst ausschalten (-1 = "off"),
+                // statt (wie bisher versehentlich) die der letzten Kapitelseite zu erben.
+                // Beide Seitenparitäten (ODD + EVEN), da die TOC bis zu 2 Seiten
+                // reserviert (Liste + Reserve-Seite).
+                'toc_ohvalue'   => -1,
+                'toc_ofvalue'   => -1,
+                'toc_ehvalue'   => -1,
+                'toc_efvalue'   => -1,
+                // Seitenzahl von Kapitel 1 an wieder bei 1 beginnen (ersetzt den
+                // bisherigen separaten AddPage('','',1)-Aufruf, siehe oben).
+                'resetpagenum'  => 1,
+            ) );
         }
 
         // ── Header/Footer-Vorlagen definieren ────────────────────────────────
@@ -524,9 +750,31 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
         foreach ( $posts as $post ) {
 
             if ( $first_chapter ) {
-                $mpdf->AddPage( '', '', 1 );  // Neue Seite, Seitenzählung bei 1
-                if ( $header_html !== '' ) $mpdf->SetHTMLHeader( $header_html, '', true );
-                $mpdf->SetHTMLFooter( $footer_html, '', true );
+                // v1.9.5-Fix (Runde 3): Mit aktivem TOC hat TOCpagebreakByArray()
+                // (siehe oben, "resetpagenum") bereits die Seitenzahl zurückgesetzt
+                // UND uns auf die frische Seite nach der TOC gebracht. Ein weiteres
+                // AddPage() hier wäre ein zweiter, unnötiger Seitenumbruch direkt
+                // nach dem der TOC — genau das erzeugte die gemeldete zusätzliche
+                // Leerseite. Ohne TOC bleibt der bisherige, funktionierende Weg
+                // (separates AddPage mit resetpagenum) unverändert.
+                if ( ! $show_toc ) {
+                    $mpdf->AddPage( '', '', 1 );  // Neue Seite, Seitenzählung bei 1
+                }
+                // v1.9.5-Fix (Runde 3): SetHTMLHeader()/SetHTMLFooter() setzen ohne
+                // ausdrücklichen $side-Parameter laut mPDF-Doku NUR die ODD-Seiten
+                // (ein leerer String '' zählt dabei genauso wie "nicht angegeben").
+                // Dadurch fehlten Kopf-/Fusszeile auf allen EVEN-Seiten — vorher nie
+                // aufgefallen, weil die Kapitel zufällig meist auf ungeraden
+                // physischen Seiten landeten; durch die TOC-Seitenzahl (variabel je
+                // nach Kapitelanzahl) verschob sich das und machte den Bug sichtbar.
+                // Fix: beide Seiten (O und E) ausdrücklich setzen — Inhalt ist
+                // ohnehin für beide identisch, es gibt kein Seiten-Spiegeln.
+                if ( $header_html !== '' ) {
+                    $mpdf->SetHTMLHeader( $header_html, 'O', true );
+                    $mpdf->SetHTMLHeader( $header_html, 'E', true );
+                }
+                $mpdf->SetHTMLFooter( $footer_html, 'O', true );
+                $mpdf->SetHTMLFooter( $footer_html, 'E', true );
                 $first_chapter = false;
             } else {
                 if ( $continuous ) {
@@ -544,6 +792,12 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             $datum = date_i18n( 'j. F Y', strtotime( $post->post_date ) );
             $date_color = ( $content_fgcolor && $content_fgcolor !== '#222222' ) ? $content_fgcolor : '#888888';
 
+            // v1.9.5: TOC-Eintrag für dieses Kapitel (nur wenn TOC aktiv).
+            // level="0" = oberste Ebene, da Blogtome keine Unterkapitel kennt.
+            if ( $show_toc ) {
+                $mpdf->WriteHTML( '<tocentry content="' . esc_attr( $post->post_title ) . '" level="0" />' );
+            }
+
             // Titel + Datum einspaltig über volle Breite
             $mpdf->WriteHTML( '<h1 style="font-size:19pt; margin-bottom:1mm;">' . esc_html( $post->post_title ) . '</h1>' );
             $mpdf->WriteHTML( '<p style="color:' . esc_attr( $date_color ) . '; font-size:10pt; margin-top:0; margin-bottom:4mm;">' . esc_html( $datum ) . '</p>' );
@@ -554,6 +808,7 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             // Mediathek-URLs → lokale Dateipfade NUR für Bilder (nicht für QR-Code-URLs!)
             $base_url = $upload['baseurl'];
             $base_dir = $upload['basedir'];
+
             $html = preg_replace_callback(
                 '/(<img[^>]+src=["\'])(' . preg_quote( $base_url, '/' ) . ')([^"\']+)(["\'])/i',
                 function ( $m ) use ( $base_dir ) {
@@ -575,7 +830,10 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
                 // v1.7.9: Galerie-Tabellen (class="blgt-gallery") zählen NICHT als
                 // "Kapitel hat Tabelle" — sonst würde jedes Kapitel mit Galerie wieder
                 // komplett einspaltig (die v1.7.7-Regression, nur über einen Umweg).
-                $html_ohne_galerien = preg_replace( '/<table class="blgt-gallery".*?<\/table>/s', '', $html );
+                // v1.9.5-Fix (Runde 5): dieselbe Ausnahme jetzt auch für die neue
+                // QR-Code-Box (class="blgt-qrbox", siehe blgt_qr_block) — sonst würde
+                // jedes Kapitel mit Video/Link-Platzhalter ungewollt einspaltig.
+                $html_ohne_galerien = preg_replace( '/<table class="blgt-(?:gallery|qrbox)".*?<\/table>/s', '', $html );
                 $has_table = ( stripos( $html_ohne_galerien, '<table' ) !== false );
                 // v1.7.8: Die v1.7.7-Regel "Kapitel mit 3+ Bildern einspaltig" wieder
                 // entfernt — falsche Diagnose, hat fast das ganze Buch einspaltig
@@ -929,11 +1187,21 @@ function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' 
     // Matcht: selbstschließend (/-->) ODER mit <div>...</div> Inhalt (mit/ohne End-Kommentar)
     $content = preg_replace_callback(
         '/<!--\s*wp:uagb\/image\s+(\{.*?\})\s*(?:\/?-->(?:\s*<div[^>]*>.*?<\/div>(?:\s*<!--\s*\/wp:uagb\/image\s*-->)?)?|-->(?:\s*<div[^>]*>.*?<\/div>)?\s*<!--\s*\/wp:uagb\/image\s*-->)/s',
-        function ( $m ) use ( $cap_fg ) {
+        function ( $m ) use ( $fullsize, $cap_fg ) {
             $attrs = json_decode( $m[1], true );
             if ( empty( $attrs ) ) return '';
             $url = $attrs['url'] ?? '';
             if ( ! $url ) return '';
+            // v1.9.5-Fix (Runde 6): HighRes/Print-Profil griff bisher NUR bei
+            // Galerie-Bildern (siehe blgt_render_gallery/Galerie-Tabelle oben),
+            // Einzelbilder ignorierten das Profil komplett — inkonsistent, wenn
+            // HighRes fürs Drucken gedacht ist. Fix: falls das Block-Attribut
+            // eine Attachment-ID mitbringt, bei HighRes die Originaldatei (volle
+            // Auflösung) statt der gespeicherten Anzeigegröße verwenden.
+            if ( $fullsize && ! empty( $attrs['id'] ) ) {
+                $full_url = wp_get_attachment_image_url( (int) $attrs['id'], 'full' );
+                if ( $full_url ) $url = $full_url;
+            }
             $cap = $attrs['caption'] ?? '';
             return blgt_img_block( $url, $cap, $cap_fg );
         },
@@ -942,10 +1210,19 @@ function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' 
     // Variante C: Standard wp:image Block
     $content = preg_replace_callback(
         '/<figure[^>]*class="[^"]*wp-block-image[^"]*"[^>]*>(.*?)<\/figure>/s',
-        function ( $m ) use ( $cap_fg ) {
+        function ( $m ) use ( $fullsize, $cap_fg ) {
             // src aus img-Tag extrahieren (ersten src-Wert, ohne ?w=xxx)
             if ( ! preg_match( '/\bsrc="([^"?]+)/', $m[1], $src ) ) return '';
             $url  = $src[1];
+            // v1.9.5-Fix (Runde 6): siehe Kommentar oben bei den Spectra-Einzel-
+            // bildern — dieselbe HighRes-Logik, hier über die von WordPress in
+            // JEDES <img> automatisch geschriebene Klasse "wp-image-{ID}". Damit
+            // ist kein manuell gesetzter Lightbox-Link ("Link zu: Mediendatei")
+            // nötig, im Unterschied zum Galerie-Weg — robuster.
+            if ( $fullsize && preg_match( '/\bwp-image-(\d+)\b/', $m[1], $idm ) ) {
+                $full_url = wp_get_attachment_image_url( (int) $idm[1], 'full' );
+                if ( $full_url ) $url = $full_url;
+            }
             $cap  = '';
             if ( preg_match( '/<figcaption[^>]*>(.*?)<\/figcaption>/s', $m[1], $cap_m ) )
                 $cap = wp_strip_all_tags( $cap_m[1] );
@@ -1071,14 +1348,29 @@ function blgt_img_block( $url, $cap, $cap_fg, $width = '100%' ) {
 
 // ── QR-Code-Block erzeugen ────────────────────────────────────────────────────
 function blgt_qr_block( $url, $label = '' ) {
+    // v1.9.5-Fix (Runde 4, 1. Versuch): page-break-inside:avoid auf dem DIV
+    // ergänzt — hat den Split laut Uwes Testlauf NICHT behoben.
+    // v1.9.5-Fix (Runde 5): Root Cause gefunden — dieser Block wird innerhalb
+    // von $mpdf->SetColumns(2, ...) gerendert (Standard-Kapitel-Layout, siehe
+    // $cols in blgt_generate). Genau für diesen Fall gibt es in dieser Datei
+    // bereits eine dokumentierte, bewährte Erkenntnis aus v1.7.9 (siehe
+    // blgt_img_grid()/$has_table weiter unten): mPDFs eigene Doku sagt
+    // ausdrücklich, dass SetColumns() NICHT dafür ausgelegt ist, Blöcke
+    // zuverlässig an einem Spalten-/Seitenumbruch zusammenzuhalten — "avoid"
+    // auf einem simplen <div> wird dort schlicht ignoriert. Nur mPDFs eigene
+    // TABELLEN-Logik hält Zeilen zuverlässig zusammen (dieselbe Begründung, die
+    // schon dazu führte, Galerien 1.7.9 als Tabelle statt gestapelter Divs zu
+    // rendern). Fix: Box jetzt als 1-Zeilen/1-Zellen-Tabelle statt als <div>,
+    // Klasse "blgt-qrbox" analog zu "blgt-gallery", damit sie NICHT den
+    // Tabellen-Einspaltig-Workaround auslöst (siehe $has_table).
     // Kürzen für Anzeige (max. 55 Zeichen)
     $display = strlen( $url ) > 55 ? substr( $url, 0, 52 ) . '…' : $url;
     $label   = $label ? esc_html( $label ) . ': ' : '';
-    return '<div style="margin:2mm 0; padding:2mm; border:0.2mm solid #ccc;">' .
+    return '<table class="blgt-qrbox" style="border-collapse:collapse; margin:2mm 0; width:100%;"><tr style="page-break-inside:avoid;"><td style="padding:2mm; border:0.2mm solid #ccc;">' .
            '<barcode code="' . esc_attr( $url ) . '" type="QR" class="barcode" size="0.6" error="M" />' .
            '<span style="font-size:7.5pt; color:#666; vertical-align:top; margin-left:2mm;">' .
            $label . '<br/>' . esc_html( $display ) . '</span>' .
-           '</div>';
+           '</td></tr></table>';
 }
 
 // ── Galerie → 2-spaltige Tabelle mit Captions ─────────────────────────────────
