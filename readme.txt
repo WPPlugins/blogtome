@@ -4,7 +4,7 @@ Donate link: https://buymeacoffee.com/uwegrunewald
 Tags: pdf, print, book, ebook, gutenberg
 Requires at least: 6.0
 Tested up to: 7.0
-Stable tag: 1.9.5
+Stable tag: 1.9.6
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -78,6 +78,11 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 1. Settings page with category selection, layout and color options
 
 == Changelog ==
+
+= 1.9.6 =
+* Maintenance release – no functional changes
+* Development moved to GitHub with automated, reproducible releases to WordPress.org
+* Packaging cleanup: the plugin ZIP now contains only the current plugin files
 
 = 1.9.5 =
 * Added an optional, automatically generated table of contents with clickable links and a freely editable heading (default: "Inhaltsverzeichnis")
