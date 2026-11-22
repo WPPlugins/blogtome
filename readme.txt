@@ -3,8 +3,8 @@ Contributors: uwegrunewaldwporg
 Donate link: https://buymeacoffee.com/uwegrunewald
 Tags: pdf, print, book, ebook, gutenberg
 Requires at least: 6.0
-Tested up to: 7.0
-Stable tag: 1.9.6
+Tested up to: 7.1
+Stable tag: 2.0.0
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -34,7 +34,9 @@ Because blog content can be built very differently depending on the blocks and p
 * **TablePress**: embedded TablePress tables – including those inserted via shortcode – are recognized and automatically formatted for print
 * **Spectra** (formerly Ultimate Addons for Gutenberg / UAGB): image galleries, single images with captions, and container blocks are natively supported
 * Classic Gutenberg images with captions stay together with their caption across page breaks
-* Embedded videos are automatically replaced in the PDF with a QR code linking to the original video
+* **Modula** image galleries (block or shortcode) are rendered as print-friendly image grids – even if the Modula plugin is no longer active, e.g. when archiving an old blog
+* **Elementor** image galleries are recognized as well
+* Embedded videos – including plain video links such as those stored by Elementor's video widget – are automatically replaced in the PDF with a QR code linking to the original video
 
 = Management =
 
@@ -78,6 +80,12 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 1. Settings page with category selection, layout and color options
 
 == Changelog ==
+
+= 2.0.0 =
+* New: support for Modula image galleries (Gutenberg block and [modula] shortcode) – images are taken directly from the gallery data, so this also works when Modula is deactivated
+* Fix: plain video links on their own line (as stored by Elementor's video widget, e.g. .mov/.mp4 files, YouTube or Vimeo links) now become a QR code instead of plain text
+* Improved: "Donate" link with coffee icon in the plugin row, a short thank-you note after a PDF has been created, and a small support box at the bottom of the Blogtome page
+* Tested with WordPress 7.1
 
 = 1.9.6 =
 * Maintenance release – no functional changes
@@ -154,6 +162,9 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 * Various layout and stability improvements (captions, galleries, tables, page breaks)
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Adds support for Modula image galleries and QR codes for Elementor video links.
 
 = 1.8.0 =
 This version requires PHP 8.0 or higher. Please check your hosting's PHP version before updating.

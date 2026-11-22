@@ -339,3 +339,15 @@ msgstr ""
 #: blogtome.php:1252
 msgid "▶ Video"
 msgstr ""
+
+#: blogtome.php
+msgid "Enjoy your book! If Blogtome saved you time:"
+msgstr ""
+
+#: blogtome.php
+msgid "Buy me a coffee"
+msgstr ""
+
+#: blogtome.php
+msgid "If you find Blogtome useful, you can show your appreciation here :-)"
+msgstr ""

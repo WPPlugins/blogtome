@@ -2,18 +2,20 @@
 /**
  * Plugin Name: Blogtome
  * Description: Creates a print-ready book PDF from the posts of a category.
- * Version: 1.9.6
+ * Version: 2.0.0
  * Author: grunewald.one
  * Author URI: https://www.grunewald.one
  * Requires at least: 6.0
  * Requires PHP: 8.0
- * Tested up to: 7.0
+ * Tested up to: 7.1
  * License: GPLv2 or later
  * Text Domain: blogtome
  * Domain Path: /languages
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
+
+define( 'BLGT_DONATE_URL', 'https://buymeacoffee.com/uwegrunewald' );
 
 // Übersetzungen laden. Für auf WordPress.org gehostete Plugins lädt WordPress
 // seit 4.6 automatisch das passende Sprachpaket von translate.wordpress.org
@@ -40,7 +42,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
             'blgt-admin',
             plugins_url( 'assets/js/admin.js', __FILE__ ),
             array( 'jquery' ),
-            '1.9.6',
+            '2.0.0',
             true
         );
         // Strings, die im JS gebraucht werden, lassen sich nicht mit __() übersetzen
@@ -114,7 +116,9 @@ function blgt_get_category_posts_data( $cat_id, array $excluded_ids = array() ) 
 add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), function ( $links ) {
     $url = admin_url( 'tools.php?page=blogtome' );
     array_unshift( $links, '<a href="' . esc_url( $url ) . '">' . esc_html__( 'Blog to me', 'blogtome' ) . '</a>' );
-    $links[] = '<a href="https://buymeacoffee.com/uwegrunewald" target="_blank">' . esc_html__( 'Donate', 'blogtome' ) . '</a>';
+    // v2.0.0: "Donate" steht jetzt rechts in der Info-Zeile (plugin_row_meta),
+    // dort faellt es mit Tassen-Symbol besser auf als links zwischen
+    // "Deactivate" & Co.
     return $links;
 } );
 
@@ -122,6 +126,8 @@ add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), function ( $li
 add_filter( 'plugin_row_meta', function ( $meta, $plugin_file ) {
     if ( $plugin_file === plugin_basename( __FILE__ ) ) {
         $meta[] = '<a href="https://www.grunewald.one/blogtome" target="_blank">' . esc_html__( 'Documentation', 'blogtome' ) . '</a>';
+        // v2.0.0: Spendenlink mit Tassen-Symbol (Dashicon "coffee")
+        $meta[] = '<a href="' . esc_url( BLGT_DONATE_URL ) . '" target="_blank" rel="noopener">' . esc_html__( 'Donate', 'blogtome' ) . ' <span class="dashicons dashicons-coffee" style="font-size:16px; width:16px; height:16px; vertical-align:text-bottom;" aria-hidden="true"></span></a>';
     }
     return $meta;
 }, 10, 2 );
@@ -241,6 +247,10 @@ function blgt_admin_page() {
             // Diagnose abgeschlossen (siehe Notion: reale Fotos funktionieren
             // einwandfrei, Ursache bei synthetischen API-Testbildern war trotz
             // aller Checks nicht auffindbar, kein Release-Blocker).
+            // v2.0.0: Dank-Hinweis im zufriedensten Moment – direkt nach dem
+            // erfolgreichen Erzeugen des Buchs
+            $result_html .= '<p>' . esc_html__( 'Enjoy your book! If Blogtome saved you time:', 'blogtome' ) .
+                ' <a href="' . esc_url( BLGT_DONATE_URL ) . '" target="_blank" rel="noopener"><span class="dashicons dashicons-coffee" style="font-size:16px; width:16px; height:16px; vertical-align:text-bottom;" aria-hidden="true"></span> ' . esc_html__( 'Buy me a coffee', 'blogtome' ) . '</a></p>';
             $result_html .= '</div>';
         }
     }
@@ -494,6 +504,11 @@ function blgt_admin_page() {
             echo '</tbody></table>';
         }
         ?>
+        <?php // v2.0.0: dezenter Spenden-Kasten am Seitenende ?>
+        <div style="max-width:800px; margin:30px 0 10px; padding:16px; text-align:center; color:#50575e; border-top:1px solid #dcdcde;">
+            <p style="margin:0 0 10px;"><?php esc_html_e( 'If you find Blogtome useful, you can show your appreciation here :-)', 'blogtome' ); ?></p>
+            <a href="<?php echo esc_url( BLGT_DONATE_URL ); ?>" target="_blank" rel="noopener" style="display:inline-block; padding:8px 18px; background:#ffdd00; color:#000; border-radius:6px; text-decoration:none; font-weight:600;"><span class="dashicons dashicons-coffee" style="vertical-align:text-bottom;" aria-hidden="true"></span> <?php esc_html_e( 'Buy me a coffee', 'blogtome' ); ?></a>
+        </div>
     </div>
     <?php
 }
@@ -1075,6 +1090,15 @@ function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' 
     $td_fg  = '#222222';
     $cap_fg = ( $fgcolor && $fgcolor !== '#222222' ) ? $fgcolor : '#666666';
 
+    // 0a. v2.0.0: Modula-Galerien (Nutzerwunsch). Modula baut seine Galerien
+    // erst im Browser per JavaScript auf — das gerenderte HTML taugt nicht fuer
+    // das PDF. Deshalb VOR do_shortcode den Block (wp:modula/gallery) und den
+    // Shortcode ([modula id="…"], auch [Modula …]) durch die eigene Galerie-
+    // Tabelle ersetzen. Die Bilder kommen direkt aus der Galerie-Meta
+    // "modula-images" — das funktioniert auch, wenn Modula deaktiviert ist
+    // (typisch beim Archivieren eines alten Blogs).
+    $content = blgt_replace_modula_galleries( $content, $fullsize, $cap_fg );
+
     // 0. Shortcodes auflösen (TablePress etc.)
     $content = do_shortcode( $content );
 
@@ -1264,6 +1288,25 @@ function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' 
         $content
     );
 
+    // 2e2. v2.0.0: Nackte Video-Adressen → QR-Code. Elementor speichert ein
+    // Video-Widget im post_content nur als Adresse auf einer eigenen Zeile
+    // (z. B. ".../IMG_3582.mov", ohne <a>, <video> oder Embed). Bisher landete
+    // diese Zeile als Text im PDF. Jetzt: Zeile, die NUR aus einer Adresse
+    // besteht (optional in <p>…</p>), wird zum QR-Block, wenn es eine
+    // Videodatei oder ein YouTube-/Vimeo-Link ist. Adressen im Fliesstext
+    // oder in Links bleiben unberuehrt.
+    $content = preg_replace_callback(
+        '/^[ \t]*(?:<p[^>]*>)?[ \t]*(https?:\/\/[^\s<>"\']+)[ \t]*(?:<\/p>)?[ \t\r]*$/mi',
+        function ( $m ) {
+            $url = $m[1];
+            $is_video = preg_match( '/\.(mp4|mov|m4v|webm|avi)(\?[^\s]*)?$/i', $url )
+                || preg_match( '~^https?://(?:www\.|m\.)?(?:youtube\.com/(?:watch|shorts/)|youtu\.be/|vimeo\.com/)~i', $url );
+            if ( ! $is_video ) return $m[0];
+            return blgt_qr_block( $url, __( '▶ Video', 'blogtome' ) );
+        },
+        $content
+    );
+
     // 2f. Code-Blöcke
     $content = preg_replace_callback(
         '/<div[^>]*class="[^"]*wp-block-kevinbatdorf-code-block-pro[^"]*"[^>]*>.*?<\/div>/s',
@@ -1400,6 +1443,82 @@ function blgt_render_gallery( $attrs, $fullsize = false, $cap_fg = '#666666' ) {
             $cap = $img['caption'];
         } elseif ( ! empty( $img['alt'] ) ) {
             $cap = $img['alt'];
+        }
+
+        $items[] = array( 'url' => $url, 'cap' => $cap );
+    }
+    if ( empty( $items ) ) return '';
+
+    return blgt_img_grid( $items, $cap_fg );
+}
+
+// ── v2.0.0: Modula-Galerien ───────────────────────────────────────────────────
+// Ersetzt Modula-Block und -Shortcode durch die Galerie-Tabelle (blgt_img_grid).
+// Modula (getestet mit 3.0.22) speichert eine Galerie als Beitrag vom Typ
+// "modula-gallery"; die Bilder stehen als Liste in der Meta "modula-images",
+// je Eintrag mindestens 'id' (Anhang-ID). Bildunterschriften pflegt Modula 3
+// in der Mediathek (Beschriftung des Anhangs); aeltere Versionen hatten sie
+// zusaetzlich als 'description' im Eintrag — beides wird beruecksichtigt.
+function blgt_replace_modula_galleries( $content, $fullsize = false, $cap_fg = '#666666' ) {
+    if ( stripos( $content, 'modula' ) === false ) return $content;
+
+    // Block-Editor: <!-- wp:modula/gallery {"id":123,...} /--> (dynamischer Block)
+    $content = preg_replace_callback(
+        '/<!--\s*wp:modula\/gallery\s+(\{.*?\})\s*\/?-->/s',
+        function ( $m ) use ( $fullsize, $cap_fg ) {
+            $attrs = json_decode( $m[1], true );
+            $id    = isset( $attrs['id'] ) ? absint( $attrs['id'] ) : 0;
+            return "\n" . blgt_render_modula_gallery( $id, $fullsize, $cap_fg ) . "\n";
+        },
+        $content
+    );
+    $content = preg_replace( '/<!--\s*\/wp:modula\/gallery\s*-->/', '', $content );
+
+    // Shortcode: [modula id="123"], [modula id=123], [Modula id='123' align="…"]
+    $content = preg_replace_callback(
+        '/\[modula\b([^\]]*)\]/i',
+        function ( $m ) use ( $fullsize, $cap_fg ) {
+            if ( ! preg_match( '/\bid\s*=\s*["\']?(\d+)/i', $m[1], $im ) ) return $m[0];
+            return "\n" . blgt_render_modula_gallery( absint( $im[1] ), $fullsize, $cap_fg ) . "\n";
+        },
+        $content
+    );
+
+    return $content;
+}
+
+function blgt_render_modula_gallery( $gallery_id, $fullsize = false, $cap_fg = '#666666' ) {
+    if ( ! $gallery_id || get_post_type( $gallery_id ) !== 'modula-gallery' ) return '';
+
+    $rows = get_post_meta( $gallery_id, 'modula-images', true );
+    if ( is_string( $rows ) ) {
+        // Sicherheitshalber: manche Importe speichern die Liste als JSON-Text
+        $decoded = json_decode( $rows, true );
+        $rows    = is_array( $decoded ) ? $decoded : array();
+    }
+    if ( empty( $rows ) || ! is_array( $rows ) ) return '';
+
+    $items = array();
+    foreach ( $rows as $row ) {
+        $att_id = isset( $row['id'] ) ? absint( $row['id'] ) : 0;
+        if ( ! $att_id || ! wp_attachment_is_image( $att_id ) ) continue;
+
+        // Bildgroesse wie bei den anderen Galerien: Print/HighRes = Original,
+        // sonst "large" (spart Seitenzahl & Dateigroesse)
+        $url = wp_get_attachment_image_url( $att_id, $fullsize ? 'full' : 'large' );
+        if ( ! $url ) continue;
+
+        // Bildunterschrift: Mediathek-Beschriftung → alte Modula-Beschreibung
+        // → Alternativtext (gleiche Fallback-Logik wie bei Spectra-Galerien)
+        $cap = trim( (string) wp_get_attachment_caption( $att_id ) );
+        if ( $cap === '' && ! empty( $row['description'] ) ) {
+            $cap = trim( wp_strip_all_tags( (string) $row['description'] ) );
+        }
+        if ( $cap === '' ) {
+            $cap = trim( (string) get_post_meta( $att_id, '_wp_attachment_image_alt', true ) );
+        }
+        if ( $cap === '' && ! empty( $row['alt'] ) ) {
+            $cap = trim( (string) $row['alt'] );
         }
 
         $items[] = array( 'url' => $url, 'cap' => $cap );

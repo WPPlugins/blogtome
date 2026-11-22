@@ -4,7 +4,7 @@ msgstr ""
 "Project-Id-Version: Blogtome 1.9.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/blogtome\n"
 "POT-Creation-Date: 2026-07-31 09:00+0000\n"
-"PO-Revision-Date: 2026-07-31 09:00+0000\n"
+"PO-Revision-Date: 2026-11-22 13:40+0100\n"
 "Last-Translator: Uwe Grunewald <uwe.grunewald@gmail.com>\n"
 "Language-Team: German\n"
 "Language: de_DE\n"
@@ -275,3 +275,12 @@ msgstr "Fehler: %1$s (%2$s in %3$s:%4$s)"
 
 msgid "▶ Video"
 msgstr "▶ Video"
+
+msgid "Enjoy your book! If Blogtome saved you time:"
+msgstr "Viel Freude mit deinem Buch! Wenn dir Blogtome Zeit gespart hat:"
+
+msgid "Buy me a coffee"
+msgstr "Spendier mir einen Kaffee"
+
+msgid "If you find Blogtome useful, you can show your appreciation here :-)"
+msgstr "Wenn dir Blogtome gefällt, kannst du dich hier erkenntlich zeigen :-)"
