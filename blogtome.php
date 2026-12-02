@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Blogtome
  * Description: Creates a print-ready book PDF from the posts of a category.
- * Version: 2.0.0
+ * Version: 2.1.1
  * Author: grunewald.one
  * Author URI: https://www.grunewald.one
  * Requires at least: 6.0
@@ -42,7 +42,7 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
             'blgt-admin',
             plugins_url( 'assets/js/admin.js', __FILE__ ),
             array( 'jquery' ),
-            '2.0.0',
+            '2.1.1',
             true
         );
         // Strings, die im JS gebraucht werden, lassen sich nicht mit __() übersetzen
@@ -170,6 +170,8 @@ function blgt_admin_page() {
         $two_columns  = ! isset( $_POST['blgt_columns'] ) || $_POST['blgt_columns'] === '2';
         $show_header  = ! empty( $_POST['blgt_show_header'] );
         $show_toc     = ! empty( $_POST['blgt_show_toc'] );
+        // v2.1.0: Buch nach Unterkategorien gliedern (Trennseite + TOC-Ebene je Unterkategorie)
+        $group_sections = ! empty( $_POST['blgt_group_sections'] );
         // v1.9.5-Fix: TOC-Überschrift war hart auf Englisch ("Table of contents")
         // codiert. Jetzt frei editierbares Textfeld, Default Deutsch (wie book_title
         // ein einfaches Freitextfeld, keine .po/.mo-Übersetzung nötig).
@@ -197,7 +199,7 @@ function blgt_admin_page() {
             : $all_ids;
         $excluded_ids = array_values( array_diff( $all_ids, $included_ids ) );
 
-        $result = blgt_generate( $cat_id, $title, $subtitle, $bgcolor, $cover_id, $profile, $continuous, $cover_size, $content_bgcolor, $content_fgcolor, $about_text, $two_columns, $show_header, $excluded_ids, $show_toc, $toc_heading );
+        $result = blgt_generate( $cat_id, $title, $subtitle, $bgcolor, $cover_id, $profile, $continuous, $cover_size, $content_bgcolor, $content_fgcolor, $about_text, $two_columns, $show_header, $excluded_ids, $show_toc, $toc_heading, $group_sections );
 
         // Ausgeschlossene IDs PRO Kategorie merken (nicht global), damit die
         // Abwahl einer Kategorie nicht die einer anderen ueberschreibt.
@@ -223,6 +225,7 @@ function blgt_admin_page() {
             'show_header'     => $show_header,
             'show_toc'        => $show_toc,
             'toc_heading'     => $toc_heading,
+            'group_sections'  => $group_sections,
             'excluded_by_category' => $excluded_by_category,
         ) );
 
@@ -270,6 +273,7 @@ function blgt_admin_page() {
     $s_two_columns = isset( $saved['two_columns'] )  ? (bool) $saved['two_columns']       : true;
     $s_show_header = isset( $saved['show_header'] )  ? (bool) $saved['show_header']       : true;
     $s_show_toc    = isset( $saved['show_toc'] )     ? (bool) $saved['show_toc']          : true;
+    $s_group_sections = isset( $saved['group_sections'] ) ? (bool) $saved['group_sections'] : false;
     $s_toc_heading = ( isset( $saved['toc_heading'] ) && $saved['toc_heading'] !== '' ) ? $saved['toc_heading'] : __( 'Inhaltsverzeichnis', 'blogtome' );
     $s_about_text  = isset( $saved['about_text'] )   ? $saved['about_text']              : '';
     // v1.9.5: bisherige Post-Abwahl je Kategorie (fuer die Erstanzeige der Checkbox-Liste)
@@ -453,6 +457,9 @@ function blgt_admin_page() {
                         &nbsp;&nbsp;
                         <label><?php esc_html_e( 'Heading:', 'blogtome' ); ?> <input type="text" name="blgt_toc_heading" class="regular-text" value="<?php echo esc_attr( $s_toc_heading ); ?>"></label>
                         <p class="description"><?php esc_html_e( 'Inserted after the title/imprint page, before the first chapter. Excluded posts (see above) do not appear here either. Heading text is free to edit (e.g. for a different language) — default: "Inhaltsverzeichnis".', 'blogtome' ); ?></p>
+                        <br>
+                        <label><input type="checkbox" name="blgt_group_sections" value="1" <?php checked( $s_group_sections ); ?>> <?php esc_html_e( 'Group by subcategories', 'blogtome' ); ?></label>
+                        <p class="description"><?php esc_html_e( 'For a parent category: each subcategory becomes its own section with a divider page (name, date range, category description), starting on a right-hand page. The table of contents then lists the sections and, indented, their posts with dates; the running header shows the section name. Posts assigned directly to the parent category come first, without a divider page. Has no effect for categories without subcategories.', 'blogtome' ); ?></p>
                     </td>
                 </tr>
                 <tr>
@@ -514,7 +521,23 @@ function blgt_admin_page() {
 }
 
 // ── PDF-Generierung ───────────────────────────────────────────────────────────
-function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $cover_id = 0, $profile = 'screen', $continuous = true, $cover_size = 120, $content_bgcolor = '#ffffff', $content_fgcolor = '#222222', $about_text = '', $two_columns = true, $show_header = true, $excluded_ids = array(), $show_toc = true, $toc_heading = '' ) {
+// v2.1.0: Das PDF wird immer in der Sprache der Website erzeugt (Einstellungen →
+// Allgemein → Sprache der Website), nicht in der Profilsprache des angemeldeten
+// Benutzers. Vorher stand z. B. "17. July 2003" im Buch einer deutschen Website,
+// sobald das eigene Backend auf Englisch eingestellt war (date_i18n() folgt im
+// Admin der Benutzersprache).
+function blgt_generate( ...$args ) {
+    $switched = function_exists( 'switch_to_locale' ) ? switch_to_locale( get_locale() ) : false;
+    try {
+        return blgt_generate_book( ...$args );
+    } finally {
+        if ( $switched ) {
+            restore_previous_locale();
+        }
+    }
+}
+
+function blgt_generate_book( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $cover_id = 0, $profile = 'screen', $continuous = true, $cover_size = 120, $content_bgcolor = '#ffffff', $content_fgcolor = '#222222', $about_text = '', $two_columns = true, $show_header = true, $excluded_ids = array(), $show_toc = true, $toc_heading = '', $group_sections = false ) {
 
     if ( ! $cat_id ) return new WP_Error( 'no_cat', __( 'No category selected.', 'blogtome' ) );
 
@@ -566,6 +589,16 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             'margin_top'    => 20,
             'margin_bottom' => 22,
         );
+        // v2.1.0: Beim Gliedern nach Unterkategorien soll jeder Abschnitt auf einer
+        // rechten Seite beginnen. Das Inhaltsverzeichnis fügt mPDF aber erst ganz
+        // am Ende ein — seine Seitenzahl ist während der Generierung unbekannt und
+        // würde die Seitenparität verschieben. mPDF gleicht das nur im Modus
+        // "gespiegelte Ränder" selbst aus (Verzeichnis beginnt rechts und hat eine
+        // gerade Seitenzahl). Daher hier mirrorMargins einschalten; links und rechts
+        // sind gleich breit, am Satzspiegel ändert sich also nichts.
+        if ( $group_sections ) {
+            $mpdf_geometry['mirrorMargins'] = true;
+        }
 
         $mpdf = new \Blgt\Vendor\Mpdf\Mpdf( array_merge( $mpdf_geometry, array(
             'mode'           => 'utf-8',
@@ -580,6 +613,18 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
 
         $mpdf->SetTitle( $book_title !== '' ? $book_title : __( 'Blog Book', 'blogtome' ) );
         $mpdf->SetAuthor( get_bloginfo( 'name' ) );
+
+        // v2.1.0: Inhaltsverzeichnis mit zwei Ebenen beim Gliedern. mPDF setzt die
+        // zweite Ebene standardmäßig fett-kursiv; die Posts eines Abschnitts sollen
+        // aber normal und eingerückt unter der (fetten) Abschnittszeile stehen.
+        if ( $group_sections && $show_toc ) {
+            $mpdf->WriteHTML(
+                'div.mpdf_toc_level_0 { margin-top: 2.5mm; }'
+                . 'div.mpdf_toc_level_1 { margin-left: 7mm; }'
+                . 'span.mpdf_toc_t_level_1, span.mpdf_toc_p_level_1 { font-weight: normal; font-style: normal; }',
+                \Blgt\Vendor\Mpdf\HTMLParserMode::HEADER_CSS
+            );
+        }
 
         // ── Titelseite (nur wenn Titel, Untertitel oder Titelbild vorhanden) ──
         $cover_path = '';
@@ -760,48 +805,123 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
         // Titel/Untertitel ändern sich ohnehin nie innerhalb eines Buchs, daher genügt
         // ein einmaliges Setzen (nicht mehr pro Kapitel-Schleifendurchlauf).
 
+        // ── v2.1.0: Gliederung nach Unterkategorien ──────────────────────────
+        // $items = Reihenfolge der Kapitel. Ohne Gliederung (oder ohne direkte
+        // Unterkategorien) ist das exakt $posts in der bisherigen Reihenfolge —
+        // das Buch entsteht dann genau wie vor 2.1.0.
+        // Mit Gliederung: zuerst die Posts, die direkt in der gewählten
+        // Kategorie liegen (Vorspann, ohne Trennseite), danach je direkter
+        // Unterkategorie ein Abschnitt. Posts aus tieferen Ebenen zählen zur
+        // jeweiligen direkten Unterkategorie. Die Abschnitte stehen in der
+        // Reihenfolge ihres ältesten Posts (weil $posts nach Datum sortiert ist),
+        // innerhalb eines Abschnitts bleibt die Datumsreihenfolge erhalten.
+        // Liegt ein Post in mehreren Unterkategorien, zählt er nur einmal,
+        // nämlich zur ersten, die WordPress für ihn liefert.
+        $items = blgt_build_items( $posts, $cat_id, $group_sections );
+
         // ── Kapitel: fortlaufend, Umbruch nur bei Platzmangel ────────────────
         $first_chapter = true;
-        foreach ( $posts as $post ) {
+        foreach ( $items as $item ) {
+            $post    = $item['post'];
+            $section = $item['section'];
 
-            if ( $first_chapter ) {
-                // v1.9.5-Fix (Runde 3): Mit aktivem TOC hat TOCpagebreakByArray()
-                // (siehe oben, "resetpagenum") bereits die Seitenzahl zurückgesetzt
-                // UND uns auf die frische Seite nach der TOC gebracht. Ein weiteres
-                // AddPage() hier wäre ein zweiter, unnötiger Seitenumbruch direkt
-                // nach dem der TOC — genau das erzeugte die gemeldete zusätzliche
-                // Leerseite. Ohne TOC bleibt der bisherige, funktionierende Weg
-                // (separates AddPage mit resetpagenum) unverändert.
-                if ( ! $show_toc ) {
-                    $mpdf->AddPage( '', '', 1 );  // Neue Seite, Seitenzählung bei 1
+            // ── v2.1.0: Trennseite am Beginn eines Abschnitts ────────────────
+            if ( $section !== null && $item['section_start'] ) {
+                // Kopfzeile leeren, damit Trennseite und eine evtl. eingefügte
+                // Leerseite nicht den Namen des vorherigen Abschnitts tragen
+                // (ohne write-Flag wirkt das ab der nächsten neuen Seite).
+                if ( $show_header ) {
+                    $mpdf->SetHTMLHeader( '', 'O' );
+                    $mpdf->SetHTMLHeader( '', 'E' );
                 }
-                // v1.9.5-Fix (Runde 3): SetHTMLHeader()/SetHTMLFooter() setzen ohne
-                // ausdrücklichen $side-Parameter laut mPDF-Doku NUR die ODD-Seiten
-                // (ein leerer String '' zählt dabei genauso wie "nicht angegeben").
-                // Dadurch fehlten Kopf-/Fusszeile auf allen EVEN-Seiten — vorher nie
-                // aufgefallen, weil die Kapitel zufällig meist auf ungeraden
-                // physischen Seiten landeten; durch die TOC-Seitenzahl (variabel je
-                // nach Kapitelanzahl) verschob sich das und machte den Bug sichtbar.
-                // Fix: beide Seiten (O und E) ausdrücklich setzen — Inhalt ist
-                // ohnehin für beide identisch, es gibt kein Seiten-Spiegeln.
-                if ( $header_html !== '' ) {
-                    $mpdf->SetHTMLHeader( $header_html, 'O', true );
-                    $mpdf->SetHTMLHeader( $header_html, 'E', true );
-                }
-                $mpdf->SetHTMLFooter( $footer_html, 'O', true );
-                $mpdf->SetHTMLFooter( $footer_html, 'E', true );
-                $first_chapter = false;
-            } else {
-                if ( $continuous ) {
-                    $remaining = $mpdf->h - $mpdf->bMargin - $mpdf->y;
-                    if ( $remaining < 60 ) {
-                        $mpdf->AddPage();
-                    } else {
-                        $mpdf->WriteHTML( '<div style="margin-top:8mm; border-top:0.4mm solid #bbb; padding-top:6mm;"></div>' );
+                if ( $first_chapter ) {
+                    // Wie beim ersten Kapitel bisher: ohne TOC eigene Seite mit
+                    // Seitenzählung ab 1; mit TOC steht mPDF schon auf der
+                    // frischen Seite nach dem Verzeichnis.
+                    if ( ! $show_toc ) {
+                        $mpdf->AddPage( '', '', 1 );
                     }
+                    $mpdf->SetHTMLFooter( $footer_html, 'O', true );
+                    $mpdf->SetHTMLFooter( $footer_html, 'E', true );
+                    $first_chapter = false;
                 } else {
                     $mpdf->AddPage();
                 }
+                // Abschnitt beginnt immer auf einer rechten (ungeraden) Seite —
+                // für doppelseitigen Druck (Parität stimmt auch nach dem späteren
+                // Einfügen des Inhaltsverzeichnisses, siehe mirrorMargins oben).
+                if ( $mpdf->page % 2 === 0 ) {
+                    $mpdf->AddPage();
+                }
+
+                $sec_name  = html_entity_decode( $section['term']->name, ENT_QUOTES, 'UTF-8' );
+                $sec_range = blgt_date_range( $section['first'], $section['last'] );
+                $sec_desc  = trim( wp_strip_all_tags( html_entity_decode( $section['term']->description, ENT_QUOTES, 'UTF-8' ) ) );
+                $muted     = ( $cf && $cf !== '#222222' ) ? $cf : '#666666';
+
+                if ( $show_toc ) {
+                    $mpdf->WriteHTML( '<tocentry content="' . esc_attr( $sec_name . ' · ' . $sec_range ) . '" level="0" />' );
+                }
+                $divider  = '<div style="text-align:center; margin-top:75mm;">';
+                $divider .= '<h1 style="font-size:28pt; margin-bottom:5mm;">' . esc_html( $sec_name ) . '</h1>';
+                $divider .= '<p style="font-size:13pt; color:' . esc_attr( $muted ) . '; margin-top:0;">' . esc_html( $sec_range ) . '</p>';
+                if ( $sec_desc !== '' ) {
+                    $divider .= '<p style="font-size:11pt; color:' . esc_attr( $muted ) . '; margin-top:10mm; margin-left:15mm; margin-right:15mm; line-height:1.5;">' . esc_html( $sec_desc ) . '</p>';
+                }
+                $divider .= '</div>';
+                $mpdf->WriteHTML( $divider );
+
+                // Kopfzeile des Abschnitts ab der ersten Inhaltsseite
+                if ( $show_header ) {
+                    $sec_header = '<div style="text-align:center; font-size:9pt; color:' . esc_attr( $cf ) . '; border-bottom:0.3mm solid ' . esc_attr( $cf ) . '; padding-bottom:2mm;">'
+                                . esc_html( $sec_name )
+                                . '</div>';
+                    $mpdf->SetHTMLHeader( $sec_header, 'O' );
+                    $mpdf->SetHTMLHeader( $sec_header, 'E' );
+                }
+                $mpdf->AddPage();
+            } else {
+
+                if ( $first_chapter ) {
+                    // v1.9.5-Fix (Runde 3): Mit aktivem TOC hat TOCpagebreakByArray()
+                    // (siehe oben, "resetpagenum") bereits die Seitenzahl zurückgesetzt
+                    // UND uns auf die frische Seite nach der TOC gebracht. Ein weiteres
+                    // AddPage() hier wäre ein zweiter, unnötiger Seitenumbruch direkt
+                    // nach dem der TOC — genau das erzeugte die gemeldete zusätzliche
+                    // Leerseite. Ohne TOC bleibt der bisherige, funktionierende Weg
+                    // (separates AddPage mit resetpagenum) unverändert.
+                    if ( ! $show_toc ) {
+                        $mpdf->AddPage( '', '', 1 );  // Neue Seite, Seitenzählung bei 1
+                    }
+                    // v1.9.5-Fix (Runde 3): SetHTMLHeader()/SetHTMLFooter() setzen ohne
+                    // ausdrücklichen $side-Parameter laut mPDF-Doku NUR die ODD-Seiten
+                    // (ein leerer String '' zählt dabei genauso wie "nicht angegeben").
+                    // Dadurch fehlten Kopf-/Fusszeile auf allen EVEN-Seiten — vorher nie
+                    // aufgefallen, weil die Kapitel zufällig meist auf ungeraden
+                    // physischen Seiten landeten; durch die TOC-Seitenzahl (variabel je
+                    // nach Kapitelanzahl) verschob sich das und machte den Bug sichtbar.
+                    // Fix: beide Seiten (O und E) ausdrücklich setzen — Inhalt ist
+                    // ohnehin für beide identisch, es gibt kein Seiten-Spiegeln.
+                    if ( $header_html !== '' ) {
+                        $mpdf->SetHTMLHeader( $header_html, 'O', true );
+                        $mpdf->SetHTMLHeader( $header_html, 'E', true );
+                    }
+                    $mpdf->SetHTMLFooter( $footer_html, 'O', true );
+                    $mpdf->SetHTMLFooter( $footer_html, 'E', true );
+                    $first_chapter = false;
+                } else {
+                    if ( $continuous ) {
+                        $remaining = $mpdf->h - $mpdf->bMargin - $mpdf->y;
+                        if ( $remaining < 60 ) {
+                            $mpdf->AddPage();
+                        } else {
+                            $mpdf->WriteHTML( '<div style="margin-top:8mm; border-top:0.4mm solid #bbb; padding-top:6mm;"></div>' );
+                        }
+                    } else {
+                        $mpdf->AddPage();
+                    }
+                }
+
             }
 
             $datum = date_i18n( 'j. F Y', strtotime( $post->post_date ) );
@@ -810,7 +930,15 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             // v1.9.5: TOC-Eintrag für dieses Kapitel (nur wenn TOC aktiv).
             // level="0" = oberste Ebene, da Blogtome keine Unterkapitel kennt.
             if ( $show_toc ) {
-                $mpdf->WriteHTML( '<tocentry content="' . esc_attr( $post->post_title ) . '" level="0" />' );
+                // v2.1.0: Posts eines Abschnitts stehen eingerückt (Ebene 1) und mit Datum
+                if ( $section !== null ) {
+                    $toc_text  = html_entity_decode( $post->post_title, ENT_QUOTES, 'UTF-8' ) . ' · ' . $datum;
+                    $toc_level = 1;
+                } else {
+                    $toc_text  = $post->post_title;
+                    $toc_level = 0;
+                }
+                $mpdf->WriteHTML( '<tocentry content="' . esc_attr( $toc_text ) . '" level="' . $toc_level . '" />' );
             }
 
             // Titel + Datum einspaltig über volle Breite
@@ -914,6 +1042,81 @@ function blgt_generate( $cat_id, $book_title, $book_subtitle, $bgcolor = '', $co
             )
         );
     }
+}
+
+
+// ── v2.1.0: Kapitelreihenfolge, optional nach Unterkategorien gegliedert ─────
+// Liefert eine Liste von Einträgen array( 'post', 'section', 'section_start' ).
+// 'section' ist null für Posts ohne Abschnitt (kein Gliedern, oder Post liegt
+// direkt in der gewählten Kategorie), sonst array( 'term', 'first', 'last' )
+// mit dem Datum des ersten und letzten Posts des Abschnitts.
+function blgt_build_items( $posts, $cat_id, $group_sections ) {
+    $items = array();
+    if ( ! $group_sections ) {
+        foreach ( $posts as $p ) {
+            $items[] = array( 'post' => $p, 'section' => null, 'section_start' => false );
+        }
+        return $items;
+    }
+
+    // Jede Kategorie (auch tiefere Ebenen) auf ihre direkte Unterkategorie abbilden
+    $lookup   = array();
+    $children = get_categories( array( 'parent' => (int) $cat_id, 'hide_empty' => false ) );
+    foreach ( $children as $child ) {
+        $lookup[ (int) $child->term_id ] = (int) $child->term_id;
+        $descendants = get_term_children( $child->term_id, 'category' );
+        if ( ! is_wp_error( $descendants ) ) {
+            foreach ( $descendants as $d ) {
+                $lookup[ (int) $d ] = (int) $child->term_id;
+            }
+        }
+    }
+
+    $prelude  = array();
+    $sections = array(); // Einfügereihenfolge = Datum des ältesten Posts
+    foreach ( $posts as $p ) {
+        $sec_id = 0;
+        foreach ( wp_get_post_categories( $p->ID ) as $c ) {
+            if ( isset( $lookup[ (int) $c ] ) ) {
+                $sec_id = $lookup[ (int) $c ];
+                break;
+            }
+        }
+        if ( $sec_id ) {
+            if ( ! isset( $sections[ $sec_id ] ) ) {
+                $sections[ $sec_id ] = array( 'term' => get_category( $sec_id ), 'posts' => array() );
+            }
+            $sections[ $sec_id ]['posts'][] = $p;
+        } else {
+            $prelude[] = $p;
+        }
+    }
+
+    foreach ( $prelude as $p ) {
+        $items[] = array( 'post' => $p, 'section' => null, 'section_start' => false );
+    }
+    foreach ( $sections as $sec ) {
+        $info  = array(
+            'term'  => $sec['term'],
+            'first' => reset( $sec['posts'] )->post_date,
+            'last'  => end( $sec['posts'] )->post_date,
+        );
+        $start = true;
+        foreach ( $sec['posts'] as $p ) {
+            $items[] = array( 'post' => $p, 'section' => $info, 'section_start' => $start );
+            $start   = false;
+        }
+    }
+    return $items;
+}
+
+// v2.1.0: Zeitraum eines Abschnitts im Datumsformat der Website
+// (Einstellungen → Allgemein → Datumsformat), z. B. "17. Juli 2003 – 29. Juli 2003".
+function blgt_date_range( $first, $last ) {
+    $fmt = get_option( 'date_format' ) ?: 'j. F Y';
+    $a   = date_i18n( $fmt, strtotime( $first ) );
+    $b   = date_i18n( $fmt, strtotime( $last ) );
+    return ( $a === $b ) ? $a : $a . ' – ' . $b;
 }
 
 
@@ -1228,6 +1431,43 @@ function blgt_render_content( $content, $fullsize = false, $fgcolor = '#222222' 
             }
             $cap = $attrs['caption'] ?? '';
             return blgt_img_block( $url, $cap, $cap_fg );
+        },
+        $content
+    );
+    // 2c2. v2.1.1: WordPress-Galerien im alten Format (WordPress bis 5.8, auch
+    // typisch fuer Importe von wordpress.com): Die Bilder stehen als Liste
+    // <ul class="blocks-gallery-grid"><li class="blocks-gallery-item"><figure><img …>
+    // Ohne Sonderbehandlung setzte mPDF die Liste als Aufzaehlung — vor jedem
+    // Bild erschien ein Punkt. Jetzt wird daraus dasselbe Zweier-Raster wie bei
+    // Spectra-/Modula-Galerien (blgt_img_grid). Bildschirm-Profil: das im Beitrag
+    // eingebundene Bild; Druck/HighRes: ueber wp-image-{ID} die Originaldatei.
+    // Das neue Galerie-Format (verschachtelte wp:image-Bloecke) wird weiter von
+    // "Variante C" unten Bild fuer Bild verarbeitet und ist davon nicht betroffen.
+    $content = preg_replace_callback(
+        '/<figure[^>]*class="[^"]*wp-block-gallery[^"]*"[^>]*>\s*<ul[^>]*class="[^"]*blocks-gallery-grid[^"]*"[^>]*>(.*?)<\/ul>\s*(?:<figcaption[^>]*>(.*?)<\/figcaption>\s*)?<\/figure>/s',
+        function ( $m ) use ( $fullsize, $cap_fg ) {
+            preg_match_all( '/<li[^>]*>(.*?)<\/li>/s', $m[1], $lis );
+            $items = array();
+            foreach ( $lis[1] as $li ) {
+                if ( ! preg_match( '/<img\b[^>]*>/i', $li, $img ) ) continue;
+                if ( ! preg_match( '/\bsrc=["\']([^"\'?]+)/i', $img[0], $src ) ) continue;
+                $url = $src[1];
+                if ( $fullsize && preg_match( '/\bwp-image-(\d+)\b/', $img[0], $idm ) ) {
+                    $full_url = wp_get_attachment_image_url( (int) $idm[1], 'full' );
+                    if ( $full_url ) $url = $full_url;
+                }
+                $cap = '';
+                if ( preg_match( '/<figcaption[^>]*>(.*?)<\/figcaption>/s', $li, $c ) )
+                    $cap = trim( wp_strip_all_tags( $c[1] ) );
+                $items[] = array( 'url' => $url, 'cap' => $cap );
+            }
+            if ( empty( $items ) ) return '';
+            $html = "\n" . blgt_img_grid( $items, $cap_fg ) . "\n";
+            $gcap = isset( $m[2] ) ? trim( wp_strip_all_tags( $m[2] ) ) : '';
+            if ( $gcap !== '' ) {
+                $html .= '<p style="text-align:center; font-size:9.5pt; font-style:italic; color:' . esc_attr( $cap_fg ) . '; margin-top:0;">' . esc_html( $gcap ) . '</p>' . "\n";
+            }
+            return $html;
         },
         $content
     );

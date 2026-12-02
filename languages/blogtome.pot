@@ -351,3 +351,11 @@ msgstr ""
 #: blogtome.php
 msgid "If you find Blogtome useful, you can show your appreciation here :-)"
 msgstr ""
+
+#: blogtome.php:461
+msgid "Group by subcategories"
+msgstr ""
+
+#: blogtome.php:462
+msgid "For a parent category: each subcategory becomes its own section with a divider page (name, date range, category description), starting on a right-hand page. The table of contents then lists the sections and, indented, their posts with dates; the running header shows the section name. Posts assigned directly to the parent category come first, without a divider page. Has no effect for categories without subcategories."
+msgstr ""

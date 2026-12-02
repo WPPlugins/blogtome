@@ -284,3 +284,11 @@ msgstr "Spendier mir einen Kaffee"
 
 msgid "If you find Blogtome useful, you can show your appreciation here :-)"
 msgstr "Wenn dir Blogtome gefällt, kannst du dich hier erkenntlich zeigen :-)"
+
+#: blogtome.php:461
+msgid "Group by subcategories"
+msgstr "Nach Unterkategorien gliedern"
+
+#: blogtome.php:462
+msgid "For a parent category: each subcategory becomes its own section with a divider page (name, date range, category description), starting on a right-hand page. The table of contents then lists the sections and, indented, their posts with dates; the running header shows the section name. Posts assigned directly to the parent category come first, without a divider page. Has no effect for categories without subcategories."
+msgstr "Für eine Oberkategorie: Jede Unterkategorie wird ein eigener Abschnitt mit Trennseite (Name, Zeitraum, Kategoriebeschreibung), der auf einer rechten Seite beginnt. Das Inhaltsverzeichnis zeigt dann die Abschnitte und darunter eingerückt ihre Beiträge mit Datum; die Kopfzeile zeigt den Namen des Abschnitts. Beiträge, die direkt der Oberkategorie zugeordnet sind, stehen vorne, ohne Trennseite. Bei Kategorien ohne Unterkategorien ändert sich nichts."

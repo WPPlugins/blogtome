@@ -3,8 +3,8 @@ Contributors: uwegrunewaldwporg
 Donate link: https://buymeacoffee.com/uwegrunewald
 Tags: pdf, print, book, ebook, gutenberg
 Requires at least: 6.0
-Tested up to: 7.1
-Stable tag: 2.0.0
+Tested up to: 7.2
+Stable tag: 2.1.1
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -23,6 +23,7 @@ Because blog content can be built very differently depending on the blocks and p
 
 * Uses all published posts of a category as individual chapters, sorted chronologically – individual posts can be excluded, e.g. to leave out posts already included in a previous volume
 * Optional, automatically generated table of contents with clickable links and a freely editable heading
+* Books from a parent category can optionally be grouped by subcategory – e.g. one section per trip or per year, each with its own divider page and table-of-contents level
 * Two output profiles: Screen/Standard (A4, display-resolution images) or Print/HighRes (A4, full-resolution images) for sharper results when actually printing
 * One- or two-column layout, automatically switches to one column for chapters containing tables
 * Optional header with book title/subtitle, continuous or per-chapter page numbering
@@ -80,6 +81,14 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 1. Settings page with category selection, layout and color options
 
 == Changelog ==
+
+= 2.1.1 =
+* Fix: image galleries in the classic WordPress format (WordPress up to 5.8, common in blogs imported from WordPress.com) are now laid out as an image grid like other galleries – previously every image appeared with a bullet point in front of it
+* Tested with WordPress 7.2
+
+= 2.1.0 =
+* New: option "Group by subcategories" – for a parent category, every subcategory becomes its own section with a divider page (name, date range, category description) that starts on a right-hand page; the table of contents shows the sections with their posts indented and dated, and the running header shows the section name. Without the option, books are created exactly as before
+* Fix: the book now always uses the site language (Settings → General), e.g. for dates under post titles – previously the admin user's profile language was used
 
 = 2.0.0 =
 * New: support for Modula image galleries (Gutenberg block and [modula] shortcode) – images are taken directly from the gallery data, so this also works when Modula is deactivated
@@ -162,6 +171,12 @@ All generated books are listed in the admin area under "Tools > Blogtome", where
 * Various layout and stability improvements (captions, galleries, tables, page breaks)
 
 == Upgrade Notice ==
+
+= 2.1.1 =
+Classic WordPress galleries (e.g. from blogs imported from WordPress.com) are now printed as an image grid instead of a bulleted list. Tested with WordPress 7.2.
+
+= 2.1.0 =
+New option to group a book by subcategories (divider pages, two-level table of contents). Existing settings and books are not affected.
 
 = 2.0.0 =
 Adds support for Modula image galleries and QR codes for Elementor video links.
